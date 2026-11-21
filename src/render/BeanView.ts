@@ -17,12 +17,14 @@ export interface BeanVisualState {
   isSleepy: boolean;
   isAngry: boolean;
   isMegaTantrum: boolean;
+  hasBlanket: boolean;
   mood: number;
 }
 
 export interface BeanViewOptions {
   larvaModel: THREE.Object3D;
   appleTemplate?: THREE.Object3D | null;
+  blanketTemplate?: THREE.Object3D | null;
   homePosition?: THREE.Vector3;
   bedPosition?: THREE.Vector3;
   baseScale?: number;
@@ -100,6 +102,9 @@ export class BeanView {
 
   private readonly larvaModel: THREE.Object3D;
   private readonly appleTemplate: THREE.Object3D | null;
+  private readonly blanketNode: THREE.Object3D;
+  private readonly fallbackBlanketGeometry: THREE.CylinderGeometry | null;
+  private readonly fallbackBlanketMaterial: THREE.MeshStandardMaterial | null;
 
   private readonly homePosition: THREE.Vector3;
   private readonly bedPosition: THREE.Vector3;
@@ -141,11 +146,13 @@ export class BeanView {
     isSleepy: false,
     isAngry: false,
     isMegaTantrum: false,
+    hasBlanket: false,
     mood: 80,
   };
 
   private elapsedSec = 0;
   private sleepBlend = 0;
+  private blanketPopProgress = 0;
   private eatAnimRemaining = 0;
   private happyAnimRemaining = 0;
   private blinkTimer = BLINK_INTERVAL_SEC * 0.65;
@@ -165,6 +172,26 @@ export class BeanView {
     this.larvaContainer.position.copy(this.homePosition);
     this.larvaContainer.scale.setScalar(this.baseScale);
     this.larvaContainer.add(this.larvaModel);
+
+    // Drape knitted_blanket.glb cleanly around the Larva body when equipped (PR-11/PR-13)
+    if (options.blanketTemplate) {
+      this.blanketNode = options.blanketTemplate.clone(true);
+      this.blanketNode.name = 'EquippedKnittedBlanket';
+      this.fallbackBlanketGeometry = null;
+      this.fallbackBlanketMaterial = null;
+    } else {
+      this.fallbackBlanketGeometry = new THREE.CylinderGeometry(0.29, 0.34, 0.34, 14, 1, true, Math.PI * 0.3, Math.PI * 1.4);
+      this.fallbackBlanketMaterial = new THREE.MeshStandardMaterial({
+        color: '#ffb5d0',
+        roughness: 0.78,
+        side: THREE.DoubleSide,
+      });
+      this.blanketNode = new THREE.Mesh(this.fallbackBlanketGeometry, this.fallbackBlanketMaterial);
+      this.blanketNode.name = 'EquippedKnittedBlanket';
+      this.blanketNode.position.y = 0.2;
+    }
+    this.blanketNode.visible = false;
+    this.larvaContainer.add(this.blanketNode);
 
     this.group.add(this.larvaContainer);
     this.group.add(this.fxContainer);
@@ -220,7 +247,13 @@ export class BeanView {
     return this.eatAnimRemaining > 0 || this.activeApples.length > 0;
   }
 
+  isBlanketVisible(): boolean {
+    return this.blanketNode.visible;
+  }
+
   syncState(bean: JellyBeanEntity, mode: GameMode = 'regular'): void {
+    const hadBlanket = this.visualState.hasBlanket;
+    const hasBlanket = bean.blanketRemainingSec > 0;
     this.visualState = {
       beanId: bean.id,
       isSleeping: bean.isSleeping,
@@ -229,8 +262,20 @@ export class BeanView {
       isSleepy: !bean.isSleeping && bean.needs.sleep < LOW_NEED_THRESHOLD,
       isAngry: isBeanAngry(bean),
       isMegaTantrum: isMegaTantrum(bean, mode),
+      hasBlanket,
       mood: bean.needs.mood,
     };
+
+    if (hasBlanket && !hadBlanket) {
+      this.blanketPopProgress = 0;
+      this.blanketNode.visible = true;
+      this.blanketNode.scale.setScalar(0.2);
+    } else if (!hasBlanket) {
+      this.blanketPopProgress = 0;
+      this.blanketNode.visible = false;
+    } else {
+      this.blanketNode.visible = true;
+    }
   }
 
   /**
@@ -392,6 +437,17 @@ export class BeanView {
 
     this.updateFacialExpressions(dt);
     this.updateBodyTint();
+
+    if (this.visualState.hasBlanket && this.blanketNode.visible) {
+      if (this.blanketPopProgress < 1) {
+        this.blanketPopProgress = Math.min(1, this.blanketPopProgress + dt * 3.6);
+        const t = this.blanketPopProgress;
+        const overshoot = 1 + Math.sin(t * Math.PI) * 0.14;
+        this.blanketNode.scale.setScalar(THREE.MathUtils.lerp(0.2, 1, t) * overshoot);
+      } else {
+        this.blanketNode.scale.setScalar(1);
+      }
+    }
   }
 
   /**
@@ -458,6 +514,8 @@ export class BeanView {
       mat.dispose();
     }
     this.particleMaterials.length = 0;
+    this.fallbackBlanketGeometry?.dispose();
+    this.fallbackBlanketMaterial?.dispose();
 
     this.group.removeFromParent();
   }

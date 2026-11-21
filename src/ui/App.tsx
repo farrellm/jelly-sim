@@ -12,7 +12,15 @@ import type { ProjectedBubblePosition } from '../render/BeanView';
 import type { ProjectedFloatingPopup } from '../render/IslandView';
 import type { ProjectedNpcIndicator } from '../render/NpcView';
 import type { SceneManager } from '../render/SceneManager';
+import { LOW_NEED_THRESHOLD } from '../sim/constants';
 import { getActiveBean } from '../sim/engine';
+import {
+  FARM_CONFIG,
+  getCropDefinition,
+  getCropRemainingSeconds,
+  isAppleTreeReady,
+  isCropReadyToHarvest,
+} from '../sim/farm';
 import { getBeanSpeechCue } from '../sim/needs';
 import {
   getActiveMainQuestView,
@@ -23,6 +31,7 @@ import { GameStore } from '../sim/store';
 import type {
   BeanMoodCueType,
   BuildingType,
+  CropId,
   OfflineCatchUpSummary,
   SimEvent,
 } from '../sim/types';
@@ -40,6 +49,8 @@ import { BottomDock, type DockTab } from './BottomDock';
 import { BuildSheet } from './BuildSheet';
 import { CanvasViewport } from './CanvasViewport';
 import { DialogueModal, type ClaimedRewardSummary } from './DialogueModal';
+import { FeatherKnitOverlay } from './FeatherKnitOverlay';
+import { GardenSheet } from './GardenSheet';
 import { OnboardingModal } from './OnboardingModal';
 import { TopHud } from './TopHud';
 
@@ -59,6 +70,9 @@ function formatPadLabel(padName: string, building: BuildingType | null): string 
   if (building === 'starter_house') return 'Starter House';
   if (building === 'toilet') return 'Toilet';
   if (building === 'hamburger_stand') return 'Hamburger Stand';
+  if (building === 'garden_plot') return 'Garden Plot';
+  if (building === 'apple_tree') return 'Apple Tree';
+  if (building === 'feather_loom') return 'Feather Loom';
   const match = /^plot_pad_(\d+)$/.exec(padName);
   return match ? `Plot Pad ${match[1]}` : padName;
 }
@@ -103,6 +117,7 @@ export function App() {
   const [selectedPad, setSelectedPad] = useState<string | null>(null);
   const [placementBuilding, setPlacementBuilding] = useState<BuildingType | null>(null);
   const [dialogueOpen, setDialogueOpen] = useState(false);
+  const [featherKnitOpen, setFeatherKnitOpen] = useState(false);
   const [justClaimed, setJustClaimed] = useState<ClaimedRewardSummary | null>(null);
   const [reaction, setReaction] = useState<ReactionBubble | null>(null);
   const [rewardToast, setRewardToast] = useState<RewardToast | null>(null);
@@ -211,7 +226,8 @@ export function App() {
             break;
           case 'BLANKET_EQUIPPED':
             sceneManagerRef.current?.triggerHappyBounce();
-            showReaction('Cozy blanket!', 'happy', 2200);
+            showReaction('So warm & cozy!', 'happy', 2400);
+            showToast('Wrapped in Cozy Blanket! (+100% Warmth)');
             audio.playSfx('warm');
             audio.playVoiceBark('happy');
             break;
@@ -278,6 +294,102 @@ export function App() {
             showToast(`Free Burger! +${event.xpGained} XP`);
             audio.playSfx('feed');
             audio.playVoiceBark('happy');
+            break;
+          case 'CROP_PLANTED': {
+            const cropDef = getCropDefinition(event.cropId);
+            sceneManagerRef.current?.triggerTileSparkle(event.tileId, '#7ce88c', 8);
+            showToast(
+              `Planted ${cropDef?.name ?? event.cropId}!${
+                event.autoWatered ? ' (🌧️ Auto-watered 2x!)' : ''
+              }`,
+            );
+            audio.playSfx('tap');
+            break;
+          }
+          case 'CROP_WATERED': {
+            const cropDef = getCropDefinition(event.cropId);
+            sceneManagerRef.current?.triggerTileSparkle(event.tileId, '#5ec8ff', 10);
+            sceneManagerRef.current?.spawnTilePopup(event.tileId, '💧 1.25x', 'crop');
+            showToast(`Watered ${cropDef?.name ?? event.cropId}! (+${event.xpGained} XP)`);
+            audio.playSfx('water');
+            break;
+          }
+          case 'CROP_HARVESTED': {
+            const cropDef = getCropDefinition(event.cropId);
+            sceneManagerRef.current?.spawnTilePopup(
+              event.tileId,
+              `+${event.coinsGained} JC`,
+              'coin',
+            );
+            if (event.miniBeanBurstCount > 0) {
+              sceneManagerRef.current?.triggerHundredBeanBurst(
+                event.tileId,
+                event.miniBeanBurstCount,
+              );
+              sceneManagerRef.current?.triggerHappyBounce();
+              showReaction('100 JELLY BEANS!!', 'levelup', 2800);
+              showToast(
+                `100 Jelly Beans Burst! +${event.coinsGained} JC • +${event.xpGained} XP`,
+                'levelup',
+                2800,
+              );
+              audio.playSfx('bean_burst');
+              audio.playVoiceBark('level_up');
+            } else {
+              sceneManagerRef.current?.triggerTileSparkle(event.tileId, '#ffd43b', 12);
+              showToast(
+                `Harvested ${cropDef?.name ?? event.cropId}! +${event.coinsGained} JC • +${event.xpGained} XP`,
+              );
+              audio.playSfx('harvest');
+            }
+            break;
+          }
+          case 'APPLE_TREE_HARVESTED':
+            sceneManagerRef.current?.triggerTileSparkle(event.tileId, '#ff6b6b', 10);
+            sceneManagerRef.current?.spawnTilePopup(
+              event.tileId,
+              `+${event.applesGained} Apples`,
+              'crop',
+            );
+            showReaction('Fresh tree apples!', 'happy', 2000);
+            showToast(`Picked +${event.applesGained} Apples! (+${event.xpGained} XP)`);
+            audio.playSfx('harvest');
+            break;
+          case 'VILLAGER_SPROUTED':
+            sceneManagerRef.current?.triggerHappyBounce();
+            showReaction(`Welcome, ${event.beanName}!`, 'levelup', 2800);
+            showToast(`A new Jelly Bean sprouted: ${event.beanName}!`, 'levelup', 2900);
+            audio.playSfx('level_up');
+            audio.playVoiceBark('level_up');
+            break;
+          case 'FEATHER_COLLECTED':
+            showToast(
+              `Feather caught! (${event.totalFeathers}/${FARM_CONFIG.feathersPerBlanket})`,
+            );
+            audio.playSfx('feather');
+            break;
+          case 'BLANKET_KNITTED':
+            sceneManagerRef.current?.triggerLoomWeave();
+            sceneManagerRef.current?.triggerHappyBounce();
+            showReaction('Cozy feather blanket!', 'happy', 2400);
+            showToast(
+              `Knitted Cozy Blanket! +${event.xpGained} XP${
+                event.coinsGained > 0 ? ` • +${event.coinsGained} JC` : ''
+              }`,
+              'levelup',
+              2600,
+            );
+            audio.playSfx('knit');
+            audio.playVoiceBark('happy');
+            break;
+          case 'WEATHER_CHANGED':
+            showToast(
+              event.current === 'cozy_rain'
+                ? "It's raining in your Jelly Bean village — so cozy! (2x crops!)"
+                : event.current === 'chilly_wind'
+                  ? 'Chilly Wind! Gather 5 Feathers to knit a Blanket!'
+                  : 'Warm sunshine returned to the island!',
+            );
             break;
           case 'BEAN_PETTED':
             sceneManagerRef.current?.triggerHappyBounce();
@@ -370,9 +482,10 @@ export function App() {
         ? 'cozy_rain'
         : 'cozy';
     audioEngineRef.current?.setMusicMood(mood);
+    audioEngineRef.current?.setRainAmbience(state.weather.current === 'cozy_rain');
   }, [activeBean.isSleeping, state.weather.current]);
 
-  // Keep 3D Larva BeanView and IslandView synced with simulation state
+  // Keep 3D Larva BeanView, IslandView, and WeatherView synced with simulation state
   useEffect(() => {
     sceneManagerRef.current?.syncBeanState(activeBean, state.mode);
   }, [activeBean, state.mode]);
@@ -380,6 +493,10 @@ export function App() {
   useEffect(() => {
     sceneManagerRef.current?.syncIslandState(state);
   }, [state.island]);
+
+  useEffect(() => {
+    sceneManagerRef.current?.syncWeatherState(state.weather);
+  }, [state.weather]);
 
   useEffect(() => {
     sceneManagerRef.current?.setPlacementMode(placementBuilding);
@@ -396,6 +513,7 @@ export function App() {
         const current = store.getState();
         manager.syncBeanState(getActiveBean(current), current.mode);
         manager.syncIslandState(current);
+        manager.syncWeatherState(current.weather);
         manager.syncNpcState(current.quests.drBubblegumAtDoor);
         manager.setPlacementMode(placementBuildingRef.current);
       }
@@ -488,13 +606,21 @@ export function App() {
     }
   }, [store]);
 
-  const handleSelectTab = useCallback((tab: DockTab) => {
-    audioEngineRef.current?.playSfx('tap');
-    setActiveTab(tab);
-    if (tab !== 'build') {
-      setPlacementBuilding(null);
-    }
-  }, []);
+  const handleSelectTab = useCallback(
+    (tab: DockTab) => {
+      audioEngineRef.current?.playSfx('tap');
+      setActiveTab((prev) => {
+        if (tab === 'farm' && prev !== 'farm') {
+          store.dispatch({ type: 'CHECK_IN_GARDEN' });
+        }
+        return tab;
+      });
+      if (tab !== 'build') {
+        setPlacementBuilding(null);
+      }
+    },
+    [store],
+  );
 
   const handlePadSelect = useCallback(
     (pad: string | null) => {
@@ -530,6 +656,20 @@ export function App() {
           Math.floor(tile.pendingCoins ?? 0) >= 1
         ) {
           store.dispatch({ type: 'COLLECT_STAND_INCOME', tileId: pad });
+          return;
+        }
+        // Quick second tap on a ripe Garden Plot harvests immediately!
+        if (
+          prevSelected === pad &&
+          tile?.building === 'garden_plot' &&
+          isCropReadyToHarvest(tile.crop)
+        ) {
+          store.dispatch({ type: 'HARVEST_CROP', tileId: pad });
+          return;
+        }
+        // Quick second tap on a ripe Apple Tree picks 3 apples immediately!
+        if (prevSelected === pad && tile && isAppleTreeReady(tile)) {
+          store.dispatch({ type: 'HARVEST_APPLE_TREE', tileId: pad });
           return;
         }
         audioEngineRef.current?.playSfx('tap');
@@ -668,6 +808,79 @@ export function App() {
     [handleOpenDialogue],
   );
 
+  const handleFeatherTap = useCallback(
+    (featherId: string) => {
+      if (!store.getState().onboarded) return;
+      store.dispatch({ type: 'COLLECT_FEATHER', featherId });
+    },
+    [store],
+  );
+
+  const handlePlantCrop = useCallback(
+    (tileId: string, cropId: CropId) => {
+      store.dispatch({ type: 'PLANT_CROP', tileId, cropId });
+    },
+    [store],
+  );
+
+  const handleWaterCrop = useCallback(
+    (tileId: string) => {
+      store.dispatch({ type: 'WATER_CROP', tileId });
+    },
+    [store],
+  );
+
+  const handleHarvestCrop = useCallback(
+    (tileId: string) => {
+      store.dispatch({ type: 'HARVEST_CROP', tileId });
+    },
+    [store],
+  );
+
+  const handleHarvestAppleTree = useCallback(
+    (tileId: string) => {
+      store.dispatch({ type: 'HARVEST_APPLE_TREE', tileId });
+    },
+    [store],
+  );
+
+  const handleOpenFeatherKnit = useCallback(() => {
+    audioEngineRef.current?.playSfx('tap');
+    setFeatherKnitOpen(true);
+  }, []);
+
+  const handleCloseFeatherKnit = useCallback(() => {
+    audioEngineRef.current?.playSfx('tap');
+    setFeatherKnitOpen(false);
+  }, []);
+
+  const handleCatchMiniGameFeather = useCallback(() => {
+    store.dispatch({ type: 'COLLECT_FEATHER', fromMiniGame: true });
+  }, [store]);
+
+  const handleKnitBlanket = useCallback(() => {
+    store.dispatch({ type: 'KNIT_BLANKET' });
+  }, [store]);
+
+  const handleWrapBlanket = useCallback(() => {
+    store.dispatch({ type: 'USE_BLANKET' });
+  }, [store]);
+
+  const handleGoToBuildGarden = useCallback(() => {
+    audioEngineRef.current?.playSfx('tap');
+    setActiveTab('build');
+    setPlacementBuilding('garden_plot');
+  }, []);
+
+  const handleWeatherTap = useCallback(() => {
+    const currentWeather = store.getState().weather.current;
+    if (currentWeather === 'chilly_wind') {
+      handleOpenFeatherKnit();
+    } else {
+      handleSelectTab('farm');
+    }
+  }, [store, handleOpenFeatherKnit, handleSelectTab]);
+
   const needSpeechCue = state.onboarded
     ? getBeanSpeechCue(activeBean, state.parentTitle, state.mode)
     : null;
@@ -714,7 +927,34 @@ export function App() {
   const selectedTile = selectedPad ? state.island.tiles[selectedPad] ?? null : null;
   const standRatePerMin = getHamburgerStandRatePerMin(state);
   const showTileCard =
-    state.onboarded && selectedTile !== null && activeTab !== 'build' && !placementBuilding;
+    state.onboarded &&
+    selectedTile !== null &&
+    activeTab !== 'build' &&
+    activeTab !== 'farm' &&
+    !placementBuilding;
+  const isBeanCold = activeBean.needs.warmth < LOW_NEED_THRESHOLD;
+  const showChillyBanner =
+    state.onboarded &&
+    !state.quests.drBubblegumAtDoor &&
+    (state.weather.current === 'chilly_wind' || isBeanCold);
+
+  const farmSheetNode = (
+    <GardenSheet
+      state={state}
+      selectedPad={selectedPad}
+      onPlantCrop={handlePlantCrop}
+      onWaterCrop={handleWaterCrop}
+      onHarvestCrop={handleHarvestCrop}
+      onHarvestAppleTree={handleHarvestAppleTree}
+      onOpenFeatherKnit={handleOpenFeatherKnit}
+      onGoToBuildGarden={handleGoToBuildGarden}
+      onSelectPad={(padId) => {
+        setSelectedPad(padId);
+        sceneManagerRef.current?.setSelectedPad(padId);
+      }}
+      onClose={() => handleSelectTab('care')}
+    />
+  );
 
   const buildSheetNode = (
     <BuildSheet
@@ -736,6 +976,7 @@ export function App() {
         onPadSelect={handlePadSelect}
         onBeanTap={handleBeanTap}
         onNpcTap={handleNpcTap}
+        onFeatherTap={handleFeatherTap}
         onFrameUpdate={handleFrameUpdate}
         onSceneReady={handleSceneReady}
       />
@@ -775,9 +1016,13 @@ export function App() {
           bean={activeBean}
           jellyCoins={state.currencies.jellyCoins}
           beanBucks={state.currencies.beanBucks}
+          weather={state.weather.current}
+          forecast={state.weather.forecast}
+          feathers={state.inventory.feathers}
           soundEnabled={state.settings.soundEnabled}
           onToggleSound={handleToggleSound}
           onResetView={handleResetView}
+          onWeatherTap={handleWeatherTap}
         />
       )}
 
@@ -843,6 +1088,45 @@ export function App() {
         </div>
       )}
 
+      {showChillyBanner && !offlineSummary && (
+        <div className="chilly-banner-wrap">
+          <button
+            type="button"
+            className="chilly-banner-card"
+            onClick={handleOpenFeatherKnit}
+            aria-label="Open Feather Catch and Blanket Knitting workshop"
+          >
+            <img
+              src={resolveAssetUrl(
+                state.inventory.feathers >= FARM_CONFIG.feathersPerBlanket
+                  ? 'assets/icons/knitted_blanket.png'
+                  : 'assets/icons/feather.png',
+              )}
+              alt=""
+              aria-hidden="true"
+              className="chilly-banner-icon"
+              width={32}
+              height={32}
+            />
+            <div className="chilly-banner-copy">
+              <strong>
+                {isBeanCold
+                  ? `${activeBean.name} is cold! Knit a Blanket!`
+                  : 'Chilly Wind! Tap floating feathers!'}
+              </strong>
+              <span>
+                {state.inventory.feathers >= FARM_CONFIG.feathersPerBlanket
+                  ? `${state.inventory.feathers}/${FARM_CONFIG.feathersPerBlanket} Feathers ready — tap to knit!`
+                  : `Gathered ${state.inventory.feathers}/${FARM_CONFIG.feathersPerBlanket} Feathers`}
+              </span>
+            </div>
+            <span className="chilly-banner-cta">
+              {state.inventory.feathers >= FARM_CONFIG.feathersPerBlanket ? 'Knit!' : 'Catch'}
+            </span>
+          </button>
+        </div>
+      )}
+
       {state.onboarded && offlineSummary && (
         <div className="welcome-back-wrap">
           <div className="welcome-back-card" role="status" aria-live="polite">
@@ -853,6 +1137,11 @@ export function App() {
                 {offlineSummary.sleptRestored ? ' — your Jelly Bean had a cozy rest!' : '.'}
                 {offlineSummary.coinsEarned > 0
                   ? ` Hamburger Stand earned +${offlineSummary.coinsEarned} JC ready to collect!`
+                  : ''}
+                {offlineSummary.cropsRipened > 0
+                  ? ` ${offlineSummary.cropsRipened} garden ${
+                      offlineSummary.cropsRipened === 1 ? 'crop' : 'crops'
+                    } ripened!`
                   : ''}
               </span>
             </div>
@@ -908,6 +1197,41 @@ export function App() {
                     height={34}
                   />
                 )}
+                {selectedTile.building === 'garden_plot' && (
+                  <img
+                    src={resolveAssetUrl(
+                      selectedTile.crop
+                        ? getCropDefinition(selectedTile.crop.cropId)?.iconPath ??
+                            'assets/icons/garden_plot.png'
+                        : 'assets/icons/garden_plot.png',
+                    )}
+                    alt=""
+                    aria-hidden="true"
+                    className="tile-action-icon"
+                    width={34}
+                    height={34}
+                  />
+                )}
+                {selectedTile.building === 'apple_tree' && (
+                  <img
+                    src={resolveAssetUrl('assets/icons/apple_tree.png')}
+                    alt=""
+                    aria-hidden="true"
+                    className="tile-action-icon"
+                    width={34}
+                    height={34}
+                  />
+                )}
+                {selectedTile.building === 'feather_loom' && (
+                  <img
+                    src={resolveAssetUrl('assets/icons/feather_loom.png')}
+                    alt=""
+                    aria-hidden="true"
+                    className="tile-action-icon"
+                    width={34}
+                    height={34}
+                  />
+                )}
                 <div>
                   <strong className="tile-action-title">
                     {formatPadLabel(selectedTile.id, selectedTile.building)}
@@ -918,6 +1242,20 @@ export function App() {
                     {selectedTile.building === 'toilet' && 'Restores 100% Hygiene + 5 JC bonus'}
                     {selectedTile.building === 'starter_house' &&
                       `Tier ${selectedTile.buildingTier} / 4 Cozy Home`}
+                    {selectedTile.building === 'garden_plot' &&
+                      (selectedTile.crop
+                        ? isCropReadyToHarvest(selectedTile.crop)
+                          ? `${getCropDefinition(selectedTile.crop.cropId)?.name ?? 'Crop'} is ripe & glowing!`
+                          : `${getCropDefinition(selectedTile.crop.cropId)?.name ?? 'Crop'} • ${Math.ceil(
+                              getCropRemainingSeconds(selectedTile.crop, state.weather.current),
+                            )}s left`
+                        : 'Empty garden soil — ready for seeds!')}
+                    {selectedTile.building === 'apple_tree' &&
+                      (isAppleTreeReady(selectedTile)
+                        ? '3 crisp Apples ready to harvest!'
+                        : `Regrowing Apples (${Math.ceil(selectedTile.appleRegrowSec ?? 0)}s left)`)}
+                    {selectedTile.building === 'feather_loom' &&
+                      `Feathers ${state.inventory.feathers}/${FARM_CONFIG.feathersPerBlanket} • +15 XP & +10 JC bonus`}
                     {selectedTile.building === null && 'Open Ring 0 build plot'}
                   </div>
                 </div>
@@ -1014,6 +1352,84 @@ export function App() {
                 );
               })()}
 
+              {selectedTile.building === 'garden_plot' && (
+                <>
+                  {selectedTile.crop ? (
+                    isCropReadyToHarvest(selectedTile.crop) ? (
+                      <button
+                        type="button"
+                        className="tile-cta-btn tile-cta-btn--gold"
+                        onClick={() => handleHarvestCrop(selectedTile.id)}
+                      >
+                        <span>
+                          {selectedTile.crop.cropId === 'hundred_beans'
+                            ? '✨ Harvest 100 Jelly Beans!'
+                            : `✨ Harvest ${
+                                getCropDefinition(selectedTile.crop.cropId)?.name ?? 'Crop'
+                              }`}
+                        </span>
+                      </button>
+                    ) : (
+                      <>
+                        {!selectedTile.crop.watered && state.weather.current !== 'cozy_rain' && (
+                          <button
+                            type="button"
+                            className="tile-cta-btn tile-cta-btn--mint"
+                            onClick={() => handleWaterCrop(selectedTile.id)}
+                          >
+                            <span>💧 Water (1.25x)</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="tile-cta-btn tile-cta-btn--pink"
+                          onClick={() => handleSelectTab('farm')}
+                        >
+                          <span>🌱 Open Garden</span>
+                        </button>
+                      </>
+                    )
+                  ) : (
+                    <button
+                      type="button"
+                      className="tile-cta-btn tile-cta-btn--mint"
+                      onClick={() => handleSelectTab('farm')}
+                    >
+                      <span>🌱 Plant Seeds</span>
+                    </button>
+                  )}
+                </>
+              )}
+
+              {selectedTile.building === 'apple_tree' && (
+                <button
+                  type="button"
+                  className="tile-cta-btn tile-cta-btn--gold"
+                  disabled={!isAppleTreeReady(selectedTile)}
+                  onClick={() => handleHarvestAppleTree(selectedTile.id)}
+                >
+                  <span>
+                    {isAppleTreeReady(selectedTile)
+                      ? '🍎 Pick 3 Apples'
+                      : `Regrowing (${Math.ceil(selectedTile.appleRegrowSec ?? 0)}s)`}
+                  </span>
+                </button>
+              )}
+
+              {selectedTile.building === 'feather_loom' && (
+                <button
+                  type="button"
+                  className="tile-cta-btn tile-cta-btn--pink"
+                  onClick={handleOpenFeatherKnit}
+                >
+                  <span>
+                    {state.inventory.feathers >= FARM_CONFIG.feathersPerBlanket
+                      ? '🧶 Knit Blanket on Loom!'
+                      : `🪶 Gather Feathers (${state.inventory.feathers}/5)`}
+                  </span>
+                </button>
+              )}
+
               {selectedTile.building === null && (
                 <button
                   type="button"
@@ -1036,6 +1452,7 @@ export function App() {
           blankets={state.inventory.blankets}
           jellyCoins={state.currencies.jellyCoins}
           hasToilet={hasToiletBuilt}
+          farmSheet={farmSheetNode}
           buildSheet={buildSheetNode}
           onSelectTab={handleSelectTab}
           onFeedApple={handleFeedApple}
@@ -1045,6 +1462,22 @@ export function App() {
           onWash={handleWash}
           onUseToilet={handleUseToilet}
           onPet={handlePet}
+        />
+      )}
+
+      {state.onboarded && featherKnitOpen && (
+        <FeatherKnitOverlay
+          beanName={activeBean.name}
+          parentTitle={state.parentTitle}
+          feathers={state.inventory.feathers}
+          blankets={state.inventory.blankets}
+          hasFeatherLoom={hasBuilding(state, 'feather_loom')}
+          weather={state.weather.current}
+          isCold={isBeanCold}
+          onCatchFeather={handleCatchMiniGameFeather}
+          onKnitBlanket={handleKnitBlanket}
+          onWrapBlanket={handleWrapBlanket}
+          onClose={handleCloseFeatherKnit}
         />
       )}
 

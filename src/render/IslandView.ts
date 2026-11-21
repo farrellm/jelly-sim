@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import type { BuildingType, GameState, TileState } from '../sim/types';
+import { getCropGrowthStage, isAppleTreeReady } from '../sim/farm';
+import type { BuildingType, CropGrowthStage, CropId, GameState, TileState } from '../sim/types';
 import { AssetLoader } from './AssetLoader';
 
-export type FloatingPopupAccent = 'coin' | 'buck' | 'xp' | 'burger';
+export type FloatingPopupAccent = 'coin' | 'buck' | 'xp' | 'burger' | 'crop';
 
 export interface ProjectedFloatingPopup {
   id: number;
@@ -37,6 +38,25 @@ interface MountedBuilding {
   burgerSignBaseY: number;
   coinBadge: THREE.Object3D | null;
   hasPendingCoins: boolean;
+  cropSocketNode: THREE.Object3D | null;
+  ripeGlowRing: THREE.Mesh | null;
+  wateredDewRing: THREE.Mesh | null;
+  canopyApplesNode: THREE.Object3D | null;
+  applesReady: boolean;
+  applesPopProgress: number;
+  loomShuttleNode: THREE.Object3D | null;
+  loomShuttleBaseX: number;
+  loomWeaveRemaining: number;
+}
+
+interface MountedCrop {
+  tileId: string;
+  cropId: CropId;
+  stage: CropGrowthStage;
+  watered: boolean;
+  root: THREE.Group;
+  currentScale: number;
+  targetScale: number;
 }
 
 interface FloatingPopupItem {
@@ -66,7 +86,25 @@ export const BUILDING_MODEL_PATHS: Partial<Record<BuildingType, string>> = {
   starter_house: 'assets/models/starter_house.glb',
   toilet: 'assets/models/toilet.glb',
   hamburger_stand: 'assets/models/hamburger_stand.glb',
+  garden_plot: 'assets/models/garden_plot.glb',
+  apple_tree: 'assets/models/apple_tree.glb',
+  feather_loom: 'assets/models/feather_loom.glb',
 };
+
+export const CROP_MODEL_PATHS: Record<CropId, string> = {
+  parsley: 'assets/models/crop_parsley.glb',
+  tomato: 'assets/models/crop_tomato.glb',
+  candy_cane: 'assets/models/crop_candycane.glb',
+  hundred_beans: 'assets/models/crop_100beans.glb',
+};
+
+const CROP_STAGE_SCALES: Record<CropGrowthStage, number> = {
+  sprout: 0.42,
+  mid: 0.74,
+  ripe: 1.06,
+};
+
+const LOOM_WEAVE_DURATION = 1.4;
 
 const COIN_MODEL_PATH = 'assets/models/jelly_coin.glb';
 
@@ -143,12 +181,17 @@ export class IslandView {
   private readonly padNodes = new Map<string, THREE.Object3D>();
   private readonly padPositions = new Map<string, THREE.Vector3>();
   private readonly mountedBuildings = new Map<string, MountedBuilding>();
+  private readonly mountedCrops = new Map<string, MountedCrop>();
   private readonly loadingKeys = new Map<string, string>();
+  private readonly loadingCropKeys = new Map<string, string>();
   private readonly placementRings = new Map<string, THREE.Mesh>();
 
   private readonly selectionRing: THREE.Mesh;
   private readonly placementRingGeometry: THREE.RingGeometry;
   private readonly placementRingMaterial: THREE.MeshBasicMaterial;
+  private readonly ripeRingGeometry: THREE.RingGeometry;
+  private readonly ripeRingMaterial: THREE.MeshBasicMaterial;
+  private readonly wateredRingMaterial: THREE.MeshBasicMaterial;
   private readonly ghostMaterial: THREE.MeshStandardMaterial;
   private readonly fallbackCoinGeometry: THREE.CylinderGeometry;
   private readonly fallbackCoinMaterial: THREE.MeshStandardMaterial;
@@ -196,6 +239,23 @@ export class IslandView {
       color: '#44d685',
       transparent: true,
       opacity: 0.78,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+
+    this.ripeRingGeometry = new THREE.RingGeometry(0.58, 0.74, 24);
+    this.ripeRingGeometry.rotateX(-Math.PI / 2);
+    this.ripeRingMaterial = new THREE.MeshBasicMaterial({
+      color: '#ffd43b',
+      transparent: true,
+      opacity: 0.82,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.wateredRingMaterial = new THREE.MeshBasicMaterial({
+      color: '#5ec8ff',
+      transparent: true,
+      opacity: 0.65,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -248,6 +308,17 @@ export class IslandView {
     const out: Record<string, BuildingType> = {};
     for (const [tileId, entry] of this.mountedBuildings.entries()) {
       out[tileId] = entry.type;
+    }
+    return out;
+  }
+
+  getMountedCropStages(): Record<
+    string,
+    { cropId: CropId; stage: CropGrowthStage; watered: boolean }
+  > {
+    const out: Record<string, { cropId: CropId; stage: CropGrowthStage; watered: boolean }> = {};
+    for (const [tileId, crop] of this.mountedCrops.entries()) {
+      out[tileId] = { cropId: crop.cropId, stage: crop.stage, watered: crop.watered };
     }
     return out;
   }
@@ -384,6 +455,19 @@ export class IslandView {
         if (existing.coinBadge) {
           existing.coinBadge.visible = hasPending;
         }
+        if (existing.type === 'apple_tree') {
+          const nextReady = isAppleTreeReady(tile);
+          if (nextReady && !existing.applesReady) {
+            existing.applesPopProgress = 0;
+          }
+          existing.applesReady = nextReady;
+          if (existing.canopyApplesNode) {
+            existing.canopyApplesNode.visible = nextReady;
+          }
+        }
+        if (existing.type === 'garden_plot') {
+          this.syncCropForTile(tileId, tile);
+        }
         continue;
       }
 
@@ -415,7 +499,20 @@ export class IslandView {
           }
           const latestHasPending =
             requestedType === 'hamburger_stand' && Math.floor(latestTile.pendingCoins ?? 0) >= 1;
-          this.mountBuildingMesh(tileId, requestedType, requestedTier, model, true, latestHasPending);
+          const latestApplesReady =
+            requestedType === 'apple_tree' ? isAppleTreeReady(latestTile) : false;
+          this.mountBuildingMesh(
+            tileId,
+            requestedType,
+            requestedTier,
+            model,
+            true,
+            latestHasPending,
+            latestApplesReady,
+          );
+          if (requestedType === 'garden_plot') {
+            this.syncCropForTile(tileId, latestTile);
+          }
         })
         .catch(() => {
           if (this.loadingKeys.get(tileId) === loadKey) {
@@ -427,6 +524,13 @@ export class IslandView {
     for (const tileId of Array.from(this.mountedBuildings.keys())) {
       if (!activeTileIds.has(tileId)) {
         this.unmountBuilding(tileId);
+      }
+    }
+
+    for (const tileId of Array.from(this.mountedCrops.keys())) {
+      const tile = state.island.tiles[tileId];
+      if (!tile || tile.building !== 'garden_plot' || !tile.crop) {
+        this.unmountCrop(tileId);
       }
     }
 
@@ -459,6 +563,19 @@ export class IslandView {
     );
     if (house) {
       house.doorAnimRemaining = DOOR_FLUSH_DURATION;
+    }
+  }
+
+  /**
+   * Plays an energetic shuttle-weaving animation on any built Feather Loom!
+   */
+  triggerLoomWeave(): void {
+    if (this.disposed) return;
+    for (const mounted of this.mountedBuildings.values()) {
+      if (mounted.type === 'feather_loom') {
+        mounted.loomWeaveRemaining = LOOM_WEAVE_DURATION;
+        mounted.popProgress = Math.min(mounted.popProgress, 0.5);
+      }
     }
   }
 
@@ -556,6 +673,61 @@ export class IslandView {
         mounted.coinBadge.position.y = 1.72 + Math.sin(this.elapsedSec * 4.4) * 0.09;
         mounted.coinBadge.rotation.y = this.elapsedSec * 2.6;
       }
+
+      // Apple Tree canopy apples pop-in & gentle ripe sway
+      if (mounted.canopyApplesNode && mounted.applesReady) {
+        if (mounted.applesPopProgress < 1) {
+          mounted.applesPopProgress = Math.min(1, mounted.applesPopProgress + dt * 3.0);
+        }
+        const appleScale = THREE.MathUtils.lerp(0.15, 1, mounted.applesPopProgress);
+        const ripePulse = 1 + 0.045 * Math.sin(this.elapsedSec * 3.2);
+        mounted.canopyApplesNode.scale.setScalar(appleScale * ripePulse);
+      }
+
+      // Feather Loom shuttle gentle idle glide + rapid weaving when knitting a blanket
+      if (mounted.loomShuttleNode) {
+        if (mounted.loomWeaveRemaining > 0) {
+          mounted.loomWeaveRemaining = Math.max(0, mounted.loomWeaveRemaining - dt);
+          mounted.loomShuttleNode.position.x =
+            mounted.loomShuttleBaseX + Math.sin(this.elapsedSec * 18.0) * 0.19;
+        } else {
+          mounted.loomShuttleNode.position.x =
+            mounted.loomShuttleBaseX + Math.sin(this.elapsedSec * 2.0) * 0.06;
+        }
+      }
+
+      // Garden Plot ripe glow / watered dew ring pulse
+      if (mounted.ripeGlowRing && mounted.ripeGlowRing.visible) {
+        const pulse = 1 + 0.08 * Math.sin(this.elapsedSec * 5.0);
+        mounted.ripeGlowRing.scale.set(pulse, 1, pulse);
+      }
+      if (mounted.wateredDewRing && mounted.wateredDewRing.visible) {
+        const dewPulse = 1 + 0.04 * Math.sin(this.elapsedSec * 3.2);
+        mounted.wateredDewRing.scale.set(dewPulse, 1, dewPulse);
+      }
+    }
+
+    // Smooth crop stage scale-growth & ripe celebration bounce
+    for (const crop of this.mountedCrops.values()) {
+      const diff = crop.targetScale - crop.currentScale;
+      if (Math.abs(diff) > 0.004) {
+        crop.currentScale += diff * Math.min(1, dt * 6.5);
+      } else {
+        crop.currentScale = crop.targetScale;
+      }
+
+      if (crop.stage === 'ripe') {
+        const ripeBounce = 1 + 0.06 * Math.sin(this.elapsedSec * 4.8);
+        crop.root.scale.set(
+          crop.currentScale * (1 / Math.sqrt(ripeBounce)),
+          crop.currentScale * ripeBounce,
+          crop.currentScale * (1 / Math.sqrt(ripeBounce)),
+        );
+        crop.root.rotation.y = Math.sin(this.elapsedSec * 1.9) * 0.14;
+      } else {
+        crop.root.scale.setScalar(crop.currentScale);
+        crop.root.rotation.y = Math.sin(this.elapsedSec * 1.1) * 0.04;
+      }
     }
 
     for (let i = this.floatingPopups.length - 1; i >= 0; i -= 1) {
@@ -642,12 +814,19 @@ export class IslandView {
     this.coinBursts.length = 0;
     this.floatingPopups.length = 0;
 
+    for (const tileId of Array.from(this.mountedCrops.keys())) {
+      this.unmountCrop(tileId);
+    }
+
     for (const tileId of Array.from(this.mountedBuildings.keys())) {
       this.unmountBuilding(tileId);
     }
 
     this.placementRingGeometry.dispose();
     this.placementRingMaterial.dispose();
+    this.ripeRingGeometry.dispose();
+    this.ripeRingMaterial.dispose();
+    this.wateredRingMaterial.dispose();
     this.ghostMaterial.dispose();
     this.fallbackCoinGeometry.dispose();
     this.fallbackCoinMaterial.dispose();
@@ -764,6 +943,7 @@ export class IslandView {
     model: THREE.Object3D,
     animatePop: boolean,
     hasPendingCoins = false,
+    applesReady = false,
   ): void {
     const pos = this.padPositions.get(tileId);
     if (!pos) return;
@@ -782,6 +962,15 @@ export class IslandView {
         ? model.getObjectByName('FrontDoor') ?? null
         : model.getObjectByName('ToiletDoor') ?? null;
     const burgerSignNode = model.getObjectByName('BurgerSign') ?? null;
+    const cropSocketNode = type === 'garden_plot' ? model.getObjectByName('CropSocket') ?? null : null;
+    const canopyApplesNode =
+      type === 'apple_tree' ? model.getObjectByName('CanopyApples') ?? null : null;
+    const loomShuttleNode =
+      type === 'feather_loom' ? model.getObjectByName('LoomShuttle') ?? null : null;
+
+    if (canopyApplesNode) {
+      canopyApplesNode.visible = applesReady;
+    }
 
     let coinBadge: THREE.Object3D | null = null;
     if (type === 'hamburger_stand') {
@@ -790,6 +979,22 @@ export class IslandView {
       coinBadge.position.set(0, 1.72, 0);
       coinBadge.visible = hasPendingCoins;
       root.add(coinBadge);
+    }
+
+    let ripeGlowRing: THREE.Mesh | null = null;
+    let wateredDewRing: THREE.Mesh | null = null;
+    if (type === 'garden_plot') {
+      ripeGlowRing = new THREE.Mesh(this.ripeRingGeometry, this.ripeRingMaterial);
+      ripeGlowRing.name = `RipeGlowRing_${tileId}`;
+      ripeGlowRing.position.set(0, 0.04, 0);
+      ripeGlowRing.visible = false;
+      root.add(ripeGlowRing);
+
+      wateredDewRing = new THREE.Mesh(this.ripeRingGeometry, this.wateredRingMaterial);
+      wateredDewRing.name = `WateredDewRing_${tileId}`;
+      wateredDewRing.position.set(0, 0.035, 0);
+      wateredDewRing.visible = false;
+      root.add(wateredDewRing);
     }
 
     tagSubtreeTileId(root, tileId);
@@ -810,14 +1015,124 @@ export class IslandView {
       burgerSignBaseY: burgerSignNode ? burgerSignNode.position.y : 0,
       coinBadge,
       hasPendingCoins,
+      cropSocketNode,
+      ripeGlowRing,
+      wateredDewRing,
+      canopyApplesNode,
+      applesReady,
+      applesPopProgress: applesReady ? 1 : 0,
+      loomShuttleNode,
+      loomShuttleBaseX: loomShuttleNode ? loomShuttleNode.position.x : 0,
+      loomWeaveRemaining: 0,
     });
   }
 
   private unmountBuilding(tileId: string): void {
+    this.unmountCrop(tileId);
     const existing = this.mountedBuildings.get(tileId);
     if (!existing) return;
     this.buildingsGroup.remove(existing.root);
     this.mountedBuildings.delete(tileId);
+  }
+
+  private syncCropForTile(tileId: string, tile: TileState): void {
+    const plot = this.mountedBuildings.get(tileId);
+    if (!plot || plot.type !== 'garden_plot') return;
+
+    const cropState = tile.crop;
+    if (!cropState) {
+      this.unmountCrop(tileId);
+      if (plot.ripeGlowRing) plot.ripeGlowRing.visible = false;
+      if (plot.wateredDewRing) plot.wateredDewRing.visible = false;
+      return;
+    }
+
+    const stage = getCropGrowthStage(cropState);
+    if (plot.ripeGlowRing) {
+      plot.ripeGlowRing.visible = stage === 'ripe';
+    }
+    if (plot.wateredDewRing) {
+      plot.wateredDewRing.visible = cropState.watered && stage !== 'ripe';
+    }
+
+    const existingCrop = this.mountedCrops.get(tileId);
+    if (existingCrop && existingCrop.cropId === cropState.cropId) {
+      existingCrop.stage = stage;
+      existingCrop.watered = cropState.watered;
+      existingCrop.targetScale = CROP_STAGE_SCALES[stage];
+      return;
+    }
+
+    if (existingCrop) {
+      this.unmountCrop(tileId);
+    }
+
+    const modelPath = CROP_MODEL_PATHS[cropState.cropId];
+    const loadKey = `${cropState.cropId}`;
+    if (this.loadingCropKeys.get(tileId) === loadKey) {
+      return;
+    }
+    this.loadingCropKeys.set(tileId, loadKey);
+
+    const requestedCropId = cropState.cropId;
+    void this.assetLoader
+      .loadModel(modelPath, { castShadow: true, receiveShadow: false })
+      .then((cropModel) => {
+        if (this.disposed) return;
+        if (this.loadingCropKeys.get(tileId) !== loadKey) return;
+        this.loadingCropKeys.delete(tileId);
+
+        const latestTile = this.tilesSnapshot[tileId];
+        const latestPlot = this.mountedBuildings.get(tileId);
+        if (
+          !latestTile ||
+          latestTile.building !== 'garden_plot' ||
+          !latestTile.crop ||
+          latestTile.crop.cropId !== requestedCropId ||
+          !latestPlot
+        ) {
+          return;
+        }
+
+        const latestStage = getCropGrowthStage(latestTile.crop);
+        const targetScale = CROP_STAGE_SCALES[latestStage];
+
+        const cropRoot = new THREE.Group();
+        cropRoot.name = `Crop_${requestedCropId}_${tileId}`;
+        cropRoot.scale.setScalar(0.14);
+        cropRoot.add(cropModel);
+        tagSubtreeTileId(cropRoot, tileId);
+
+        if (latestPlot.cropSocketNode) {
+          latestPlot.cropSocketNode.add(cropRoot);
+        } else {
+          cropRoot.position.set(0, 0.18, 0);
+          latestPlot.root.add(cropRoot);
+        }
+
+        this.mountedCrops.set(tileId, {
+          tileId,
+          cropId: requestedCropId,
+          stage: latestStage,
+          watered: latestTile.crop.watered,
+          root: cropRoot,
+          currentScale: 0.14,
+          targetScale,
+        });
+      })
+      .catch(() => {
+        if (this.loadingCropKeys.get(tileId) === loadKey) {
+          this.loadingCropKeys.delete(tileId);
+        }
+      });
+  }
+
+  private unmountCrop(tileId: string): void {
+    this.loadingCropKeys.delete(tileId);
+    const existing = this.mountedCrops.get(tileId);
+    if (!existing) return;
+    existing.root.removeFromParent();
+    this.mountedCrops.delete(tileId);
   }
 
   private createCoinInstance(scale = 0.85): THREE.Object3D {

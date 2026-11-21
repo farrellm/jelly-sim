@@ -690,7 +690,9 @@ function reduceCoreAction(state: GameState, action: SimAction, nowMs?: number): 
     }
 
     case 'COLLECT_FEATHER': {
-      return collectDriftingFeather(state, action.featherId, nowMs);
+      return collectDriftingFeather(state, action.featherId, nowMs, {
+        fromMiniGame: action.fromMiniGame,
+      });
     }
 
     case 'KNIT_BLANKET': {

@@ -14,7 +14,12 @@ export type SfxName =
   | 'error'
   | 'dig'
   | 'flush'
-  | 'knock';
+  | 'knock'
+  | 'water'
+  | 'harvest'
+  | 'feather'
+  | 'knit'
+  | 'bean_burst';
 
 export interface AudioEventTargetLike {
   addEventListener(
@@ -103,6 +108,7 @@ export class AudioEngine {
   private readonly musicVolume: number;
   private readonly sfxVolume: number;
   private readonly voiceVolume: number;
+  private readonly rainVolume: number;
   private readonly passiveBarkCooldownMs: number;
 
   private enabled: boolean;
@@ -116,7 +122,13 @@ export class AudioEngine {
   private musicGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private voiceGain: GainNode | null = null;
+  private rainGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private rainNoiseBuffer: AudioBuffer | null = null;
+  private rainSource: AudioBufferSourceNode | null = null;
+  private rainFilter: BiquadFilterNode | null = null;
+  private rainAmbienceDesired = false;
+  private rainAmbienceActive = false;
 
   private musicSequencer: MusicSequencer | null = null;
   private voiceSynth: VoiceSynth | null = null;
@@ -149,6 +161,7 @@ export class AudioEngine {
     this.musicVolume = options.musicVolume ?? 0.28;
     this.sfxVolume = options.sfxVolume ?? 0.68;
     this.voiceVolume = options.voiceVolume ?? 0.76;
+    this.rainVolume = 0.2;
     this.passiveBarkCooldownMs = options.passiveBarkCooldownMs ?? 12000;
     this.mood = options.initialMood ?? 'cozy';
     this.hidden = isDocumentHidden(this.documentTarget);
@@ -168,6 +181,18 @@ export class AudioEngine {
 
   isMusicPlaying(): boolean {
     return this.musicSequencer?.isPlaying() ?? false;
+  }
+
+  isRainAmbienceActive(): boolean {
+    return this.rainAmbienceActive;
+  }
+
+  setRainAmbience(active: boolean): void {
+    if (this.rainAmbienceDesired === active) {
+      return;
+    }
+    this.rainAmbienceDesired = active;
+    this.syncRainAmbience();
   }
 
   getMusicMood(): MusicMood {
@@ -280,6 +305,7 @@ export class AudioEngine {
 
     this.syncMasterGain();
     this.syncMusicPlayback();
+    this.syncRainAmbience();
     return true;
   }
 
@@ -290,6 +316,7 @@ export class AudioEngine {
     this.enabled = enabled;
     this.syncMasterGain();
     this.syncMusicPlayback();
+    this.syncRainAmbience();
   }
 
   toggleEnabled(): boolean {
@@ -531,6 +558,87 @@ export class AudioEngine {
           gain: 0.38,
         });
         return true;
+
+      case 'water':
+        // Sparkling watering-can trickle (M3 garden)
+        this.playNoiseBurst(ctx, sfxGain, {
+          start: now,
+          duration: 0.24,
+          filterType: 'bandpass',
+          filterHz: 1900,
+          q: 1.5,
+          gain: 0.2,
+        });
+        this.playArpeggio(ctx, sfxGain, now + 0.02, [587.33, 783.99, 987.77], 0.055, 0.12, 'sine', 0.2);
+        return true;
+
+      case 'harvest':
+        // Plucky crop pop + bright garden chime (M3 garden)
+        this.playTone(ctx, sfxGain, {
+          start: now,
+          duration: 0.08,
+          startHz: 360,
+          endHz: 740,
+          waveform: 'sine',
+          gain: 0.3,
+        });
+        this.playArpeggio(ctx, sfxGain, now + 0.06, [659.25, 880.0, 1046.5], 0.055, 0.2, 'triangle', 0.28);
+        return true;
+
+      case 'feather':
+        // Airy pastel flute flutter when catching a drifting feather
+        this.playTone(ctx, sfxGain, {
+          start: now,
+          duration: 0.14,
+          startHz: 740,
+          endHz: 1174.66,
+          waveform: 'sine',
+          gain: 0.24,
+        });
+        this.playTone(ctx, sfxGain, {
+          start: now + 0.07,
+          duration: 0.16,
+          startHz: 987.77,
+          endHz: 1318.51,
+          waveform: 'triangle',
+          gain: 0.18,
+        });
+        return true;
+
+      case 'knit':
+        // Cozy yarn stitch swish + warm bell
+        this.playNoiseBurst(ctx, sfxGain, {
+          start: now,
+          duration: 0.12,
+          filterType: 'bandpass',
+          filterHz: 1450,
+          q: 1.4,
+          gain: 0.18,
+        });
+        this.playArpeggio(ctx, sfxGain, now + 0.04, [440.0, 554.37, 659.25, 880.0], 0.06, 0.26, 'sine', 0.24);
+        return true;
+
+      case 'bean_burst':
+        // Comical cascading jelly-bean fountain arpeggio for 100 Jelly Beans harvest!
+        this.playArpeggio(
+          ctx,
+          sfxGain,
+          now,
+          [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51],
+          0.045,
+          0.22,
+          'triangle',
+          0.3,
+        );
+        this.playTone(ctx, sfxGain, {
+          start: now,
+          duration: 0.14,
+          startHz: 260,
+          endHz: 640,
+          waveform: 'sine',
+          gain: 0.34,
+        });
+        return true;
     }
   }
 
@@ -570,6 +678,7 @@ export class AudioEngine {
   async handleSuspend(): Promise<void> {
     this.hidden = true;
     this.musicSequencer?.stop();
+    this.stopRainSource();
 
     const ctx = this.context;
     if (ctx && ctx.state === 'running') {
@@ -602,6 +711,7 @@ export class AudioEngine {
 
     this.syncMasterGain();
     this.syncMusicPlayback();
+    this.syncRainAmbience();
   }
 
   dispose(): void {
@@ -611,14 +721,17 @@ export class AudioEngine {
     this.detachLifecycleFn?.();
     this.detachUnlockFn?.();
     this.musicSequencer?.stop();
+    this.stopRainSource();
     this.musicSequencer = null;
     this.voiceSynth = null;
     this.noiseBuffer = null;
+    this.rainNoiseBuffer = null;
 
     this.masterGain?.disconnect();
     this.musicGain?.disconnect();
     this.sfxGain?.disconnect();
     this.voiceGain?.disconnect();
+    this.rainGain?.disconnect();
 
     const ctx = this.context;
     this.context = null;
@@ -626,6 +739,7 @@ export class AudioEngine {
     this.musicGain = null;
     this.sfxGain = null;
     this.voiceGain = null;
+    this.rainGain = null;
     this.unlocked = false;
 
     if (ctx && ctx.state !== 'closed') {
@@ -640,21 +754,25 @@ export class AudioEngine {
     const musicGain = ctx.createGain();
     const sfxGain = ctx.createGain();
     const voiceGain = ctx.createGain();
+    const rainGain = ctx.createGain();
 
     masterGain.gain.value = this.enabled ? this.masterVolume : 0;
     musicGain.gain.value = this.musicVolume;
     sfxGain.gain.value = this.sfxVolume;
     voiceGain.gain.value = this.voiceVolume;
+    rainGain.gain.value = 0;
 
     musicGain.connect(masterGain);
     sfxGain.connect(masterGain);
     voiceGain.connect(masterGain);
+    rainGain.connect(masterGain);
     masterGain.connect(ctx.destination);
 
     this.masterGain = masterGain;
     this.musicGain = musicGain;
     this.sfxGain = sfxGain;
     this.voiceGain = voiceGain;
+    this.rainGain = rainGain;
 
     this.musicSequencer = new MusicSequencer(ctx, musicGain, {
       mood: this.mood,
@@ -696,6 +814,106 @@ export class AudioEngine {
     } else {
       this.musicSequencer.stop();
     }
+  }
+
+  private syncRainAmbience(): void {
+    const shouldPlay =
+      this.rainAmbienceDesired &&
+      this.unlocked &&
+      this.enabled &&
+      !this.hidden &&
+      !this.disposed;
+
+    if (!shouldPlay) {
+      this.stopRainSource();
+      return;
+    }
+
+    const ctx = this.context;
+    const rainGain = this.rainGain;
+    if (!ctx || !rainGain || ctx.state === 'closed') {
+      return;
+    }
+
+    if (!this.rainSource) {
+      const source = ctx.createBufferSource();
+      source.buffer = this.getRainNoiseBuffer(ctx);
+      source.loop = true;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1120, ctx.currentTime);
+      filter.Q.setValueAtTime(0.65, ctx.currentTime);
+
+      source.connect(filter);
+      filter.connect(rainGain);
+      source.start(ctx.currentTime);
+
+      this.rainSource = source;
+      this.rainFilter = filter;
+    }
+
+    if (typeof rainGain.gain.setTargetAtTime === 'function') {
+      rainGain.gain.setTargetAtTime(this.rainVolume, ctx.currentTime, 0.25);
+    } else {
+      rainGain.gain.value = this.rainVolume;
+    }
+    this.rainAmbienceActive = true;
+  }
+
+  private stopRainSource(): void {
+    const ctx = this.context;
+    const rainGain = this.rainGain;
+    if (ctx && rainGain) {
+      if (typeof rainGain.gain.setTargetAtTime === 'function') {
+        rainGain.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
+      } else {
+        rainGain.gain.value = 0;
+      }
+    }
+
+    if (this.rainSource) {
+      try {
+        this.rainSource.stop();
+      } catch {
+        // Ignore if already stopped.
+      }
+      this.rainSource.disconnect();
+      this.rainSource = null;
+    }
+    if (this.rainFilter) {
+      this.rainFilter.disconnect();
+      this.rainFilter = null;
+    }
+    this.rainAmbienceActive = false;
+  }
+
+  private getRainNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.rainNoiseBuffer) {
+      return this.rainNoiseBuffer;
+    }
+    const sampleRate = ctx.sampleRate || 44100;
+    const length = Math.max(1, Math.floor(sampleRate * 2.0));
+    const buffer = ctx.createBuffer(1, length, sampleRate);
+    const data = buffer.getChannelData(0);
+
+    // Lightweight Paul Kellet pink-noise approximation for cozy gentle rain patter (DESIGN.md §5.2).
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    let seed = 0x243f6a88;
+    for (let i = 0; i < length; i += 1) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const white = (seed / 0xffffffff) * 2 - 1;
+      b0 = 0.99765 * b0 + white * 0.099046;
+      b1 = 0.963 * b1 + white * 0.2965164;
+      b2 = 0.57 * b2 + white * 1.0526913;
+      const sample = (b0 + b1 + b2 + white * 0.1848) * 0.14;
+      data[i] = Math.max(-1, Math.min(1, sample));
+    }
+
+    this.rainNoiseBuffer = buffer;
+    return buffer;
   }
 
   private getActiveContext(): AudioContext | null {

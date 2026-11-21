@@ -9,6 +9,7 @@ export interface CanvasViewportProps {
   onPadSelect?: (padName: string | null) => void;
   onBeanTap?: (beanId: string) => void;
   onNpcTap?: (npcId: string) => void;
+  onFeatherTap?: (featherId: string) => void;
   onFrameUpdate?: (
     dtSeconds: number,
     bubblePosition: ProjectedBubblePosition | null,
@@ -23,6 +24,7 @@ export function CanvasViewport({
   onPadSelect,
   onBeanTap,
   onNpcTap,
+  onFeatherTap,
   onFrameUpdate,
   onSceneReady,
 }: CanvasViewportProps) {
@@ -32,6 +34,7 @@ export function CanvasViewport({
   const onPadSelectRef = useRef(onPadSelect);
   const onBeanTapRef = useRef(onBeanTap);
   const onNpcTapRef = useRef(onNpcTap);
+  const onFeatherTapRef = useRef(onFeatherTap);
   const onFrameUpdateRef = useRef(onFrameUpdate);
   const onSceneReadyRef = useRef(onSceneReady);
 
@@ -41,6 +44,7 @@ export function CanvasViewport({
   onPadSelectRef.current = onPadSelect;
   onBeanTapRef.current = onBeanTap;
   onNpcTapRef.current = onNpcTap;
+  onFeatherTapRef.current = onFeatherTap;
   onFrameUpdateRef.current = onFrameUpdate;
   onSceneReadyRef.current = onSceneReady;
 
@@ -69,6 +73,9 @@ export function CanvasViewport({
         },
         onNpcTap: (npcId) => {
           onNpcTapRef.current?.(npcId);
+        },
+        onFeatherTap: (featherId) => {
+          onFeatherTapRef.current?.(featherId);
         },
         onFrameUpdate: (dtSeconds, bubblePosition, floatingPopups, npcIndicator) => {
           onFrameUpdateRef.current?.(dtSeconds, bubblePosition, floatingPopups, npcIndicator);

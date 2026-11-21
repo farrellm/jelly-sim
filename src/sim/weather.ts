@@ -324,12 +324,15 @@ export function tickWeather(
 }
 
 /**
- * Collects a drifting Feather during Chilly Wind, adding it to inventory and awarding XP.
+ * Collects a drifting Feather during Chilly Wind (or a feather caught inside the
+ * Feather Catch mini-game when `options.fromMiniGame` is true), adding it to inventory
+ * and awarding XP.
  */
 export function collectDriftingFeather(
   state: GameState,
   featherId?: string,
   nowMs?: number,
+  options?: { fromMiniGame?: boolean },
 ): DispatchResult {
   const nextLastTickMs = nowMs !== undefined ? Math.max(state.lastTickMs, nowMs) : state.lastTickMs;
   const events: SimEvent[] = [];
@@ -339,7 +342,7 @@ export function collectDriftingFeather(
     ? activeFeathers.find((f) => f.id === featherId)
     : activeFeathers[0];
 
-  if (!target) {
+  if (!target && !options?.fromMiniGame) {
     events.push({
       type: 'ACTION_REJECTED',
       actionType: 'COLLECT_FEATHER',
@@ -351,7 +354,11 @@ export function collectDriftingFeather(
     return { state, events };
   }
 
-  const remainingFeathers = activeFeathers.filter((f) => f.id !== target.id);
+  const nextFeatherSeq = target ? state.weather.featherSeq : state.weather.featherSeq + 1;
+  const resolvedFeatherId = target ? target.id : `minigame-feather-${nextFeatherSeq}`;
+  const remainingFeathers = target
+    ? activeFeathers.filter((f) => f.id !== target.id)
+    : activeFeathers;
   const totalFeathers = state.inventory.feathers + 1;
 
   const activeBean =
@@ -361,7 +368,7 @@ export function collectDriftingFeather(
 
   events.push({
     type: 'FEATHER_COLLECTED',
-    featherId: target.id,
+    featherId: resolvedFeatherId,
     totalFeathers,
     xpGained,
   });
@@ -390,6 +397,7 @@ export function collectDriftingFeather(
       weather: {
         ...state.weather,
         driftingFeathers: remainingFeathers,
+        featherSeq: nextFeatherSeq,
       },
       beans: nextBeans,
     },

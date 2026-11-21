@@ -223,7 +223,7 @@ export type SimAction =
   | { type: 'HARVEST_CROP'; tileId: string }
   | { type: 'HARVEST_APPLE_TREE'; tileId?: string }
   | { type: 'CHECK_IN_GARDEN' }
-  | { type: 'COLLECT_FEATHER'; featherId?: string }
+  | { type: 'COLLECT_FEATHER'; featherId?: string; fromMiniGame?: boolean }
   | { type: 'KNIT_BLANKET' }
   | { type: 'CLAIM_QUEST_REWARD'; questId?: string }
   | { type: 'REQUEST_RADIANT_TASK' };

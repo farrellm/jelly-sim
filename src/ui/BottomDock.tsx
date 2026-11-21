@@ -12,6 +12,7 @@ export interface BottomDockProps {
   blankets: number;
   jellyCoins: number;
   hasToilet?: boolean;
+  farmSheet?: ReactNode;
   buildSheet?: ReactNode;
   onSelectTab: (tab: DockTab) => void;
   onFeedApple: () => void;
@@ -30,7 +31,7 @@ const DOCK_TABS: ReadonlyArray<{
   iconPath?: string;
 }> = [
   { id: 'care', label: 'Care', badge: '🍎', iconPath: 'assets/icons/apple.png' },
-  { id: 'farm', label: 'Farm', badge: '🌱' },
+  { id: 'farm', label: 'Farm', badge: '🌱', iconPath: 'assets/icons/garden_plot.png' },
   { id: 'build', label: 'Build', badge: '🏠' },
   { id: 'play', label: 'Play', badge: '🍬' },
   { id: 'village', label: 'Village', badge: '🏝️' },
@@ -50,6 +51,7 @@ export function BottomDock({
   blankets,
   jellyCoins,
   hasToilet = false,
+  farmSheet,
   buildSheet,
   onSelectTab,
   onFeedApple,
@@ -133,9 +135,20 @@ export function BottomDock({
             aria-label={blankets > 0 ? `Wrap in knitted blanket (${blankets} left)` : 'Warm by hearth'}
           >
             {blankets > 0 && <span className="care-badge">×{blankets}</span>}
-            <span className="care-emoji" aria-hidden="true">
-              {blankets > 0 ? '🧣' : '🔥'}
-            </span>
+            {blankets > 0 ? (
+              <img
+                src={resolveAssetUrl('assets/icons/knitted_blanket.png')}
+                alt=""
+                aria-hidden="true"
+                className="care-icon-img"
+                width={32}
+                height={32}
+              />
+            ) : (
+              <span className="care-emoji" aria-hidden="true">
+                🔥
+              </span>
+            )}
             <span className="care-label">{blankets > 0 ? 'Blanket' : 'Warm'}</span>
           </button>
 
@@ -182,6 +195,8 @@ export function BottomDock({
             <span className="care-label">Pet</span>
           </button>
         </div>
+      ) : activeTab === 'farm' && farmSheet ? (
+        farmSheet
       ) : activeTab === 'build' && buildSheet ? (
         buildSheet
       ) : (

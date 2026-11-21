@@ -1,5 +1,6 @@
 import { LOW_NEED_THRESHOLD, xpForLevel } from '../sim/constants';
-import type { JellyBeanEntity, LifeStage } from '../sim/types';
+import type { JellyBeanEntity, LifeStage, WeatherType } from '../sim/types';
+import { getWeatherEffects } from '../sim/weather';
 import { resolveAssetUrl } from '../utils/assets';
 import { AudioToggle } from './AudioToggle';
 
@@ -7,10 +8,20 @@ export interface TopHudProps {
   bean: JellyBeanEntity;
   jellyCoins: number;
   beanBucks?: number;
+  weather?: WeatherType;
+  forecast?: WeatherType;
+  feathers?: number;
   onResetView: () => void;
   soundEnabled?: boolean;
   onToggleSound?: () => void;
+  onWeatherTap?: () => void;
 }
+
+const WEATHER_BADGE_ICONS: Record<WeatherType, string> = {
+  sunny: '☀️',
+  cozy_rain: '🌧️',
+  chilly_wind: '🍃',
+};
 
 const STAGE_LABELS: Record<LifeStage, string> = {
   larva: 'Larva',
@@ -38,12 +49,18 @@ export function TopHud({
   bean,
   jellyCoins,
   beanBucks = 0,
+  weather,
+  forecast,
+  feathers = 0,
   onResetView,
   soundEnabled = true,
   onToggleSound,
+  onWeatherTap,
 }: TopHudProps) {
   const xpTarget = xpForLevel(bean.level);
   const xpPercent = Math.min(100, Math.max(0, Math.round((bean.xp / xpTarget) * 100)));
+  const weatherInfo = weather ? getWeatherEffects(weather) : null;
+  const forecastInfo = forecast ? getWeatherEffects(forecast) : null;
 
   const gauges: NeedGaugeItem[] = [
     { key: 'hunger', label: 'Hunger', shortLabel: 'Food', icon: '🍎', value: bean.needs.hunger },
@@ -167,6 +184,49 @@ export function TopHud({
           );
         })}
       </div>
+
+      {weather && weatherInfo && (
+        <div className="weather-strip-row">
+          <button
+            type="button"
+            className={`hud-pill weather-status-pill weather-status-pill--${weather}`}
+            onClick={onWeatherTap}
+            aria-label={`Current weather: ${weatherInfo.label}${
+              forecastInfo ? `. Forecast: ${forecastInfo.label}` : ''
+            }`}
+          >
+            <span aria-hidden="true">{WEATHER_BADGE_ICONS[weather]}</span>
+            <strong>{weatherInfo.label}</strong>
+            {weather === 'cozy_rain' && <span className="weather-pill-tag">2x Crops</span>}
+            {weather === 'chilly_wind' && (
+              <span className="weather-pill-tag weather-pill-tag--cold">
+                🪶 {feathers}/5
+              </span>
+            )}
+            {forecast && forecastInfo && (
+              <span className="weather-pill-forecast">
+                Next: {WEATHER_BADGE_ICONS[forecast]} {forecastInfo.label}
+              </span>
+            )}
+          </button>
+          {bean.blanketRemainingSec > 0 && (
+            <span
+              className="hud-pill blanket-active-pill"
+              aria-label={`Cozy blanket active for ${Math.ceil(bean.blanketRemainingSec / 60)} minutes`}
+            >
+              <img
+                src={resolveAssetUrl('assets/icons/knitted_blanket.png')}
+                alt=""
+                aria-hidden="true"
+                className="cost-mini-icon"
+                width={16}
+                height={16}
+              />
+              <span>Cozy {Math.ceil(bean.blanketRemainingSec / 60)}m</span>
+            </span>
+          )}
+        </div>
+      )}
     </header>
   );
 }

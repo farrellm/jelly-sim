@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { BuildingType, GameMode, GameState, JellyBeanEntity } from '../sim/types';
+import type { BuildingType, GameMode, GameState, JellyBeanEntity, WeatherState } from '../sim/types';
 import { AssetLoader } from './AssetLoader';
 import {
   BeanView,
@@ -7,6 +7,7 @@ import {
   LARVA_HOME_POSITION,
   type ProjectedBubblePosition,
 } from './BeanView';
+import { EffectsView } from './EffectsView';
 import {
   findCanonicalPlotPad,
   IslandView,
@@ -16,6 +17,7 @@ import {
 } from './IslandView';
 import { NpcView, type ProjectedNpcIndicator } from './NpcView';
 import { TouchCameraController, type TapEvent } from './TouchCameraController';
+import { resolveFeatherIdFromHit, WeatherView, type WeatherLightingTargets } from './WeatherView';
 
 export { findCanonicalPlotPad };
 
@@ -30,6 +32,7 @@ export interface SceneManagerOptions {
   onPadSelect?: (padName: string | null) => void;
   onBeanTap?: (beanId: string) => void;
   onNpcTap?: (npcId: string) => void;
+  onFeatherTap?: (featherId: string) => void;
   onFrameUpdate?: (
     dtSeconds: number,
     bubblePosition: ProjectedBubblePosition | null,
@@ -44,6 +47,8 @@ const BED_PROP_MODEL = 'assets/models/bed_prop.glb';
 const LARVA_MODEL = 'assets/models/jellybean_larva.glb';
 const APPLE_MODEL = 'assets/models/apple.glb';
 const DR_BUBBLEGUM_MODEL = 'assets/models/dr_bubblegum.glb';
+const KNITTED_BLANKET_MODEL = 'assets/models/knitted_blanket.glb';
+const FEATHER_MODEL = 'assets/models/feather.glb';
 
 const SKY_VERTEX_SHADER = /* glsl */ `
   varying vec3 vWorldDirection;
@@ -162,6 +167,7 @@ export class SceneManager {
   private readonly onPadSelect?: (padName: string | null) => void;
   private readonly onBeanTap?: (beanId: string) => void;
   private readonly onNpcTap?: (npcId: string) => void;
+  private readonly onFeatherTap?: (featherId: string) => void;
   private readonly onFrameUpdate?: (
     dtSeconds: number,
     bubblePosition: ProjectedBubblePosition | null,
@@ -177,17 +183,27 @@ export class SceneManager {
 
   private readonly islandAnchor = new THREE.Group();
   private readonly cloudGroup = new THREE.Group();
+  private readonly weatherLightingTargets: WeatherLightingTargets = {};
 
   private islandView: IslandView | null = null;
   private beanView: BeanView | null = null;
   private npcView: NpcView | null = null;
+  private weatherView: WeatherView | null = null;
+  private effectsView: EffectsView | null = null;
   private pendingBeanState: { bean: JellyBeanEntity; mode: GameMode } | null = null;
   private pendingIslandState: Pick<GameState, 'island'> | null = null;
+  private pendingWeatherState: Pick<WeatherState, 'current' | 'driftingFeathers'> | null = null;
   private pendingPlacementMode: BuildingType | null = null;
   private pendingDrBubblegumAtDoor = false;
   private viewportWidth: number;
   private viewportHeight: number;
-  private oceanUniforms: { uTime: { value: number } } | null = null;
+  private oceanUniforms: {
+    uTime: { value: number };
+    uShallowColor: { value: THREE.Color };
+    uDeepColor: { value: THREE.Color };
+    uHorizonColor: { value: THREE.Color };
+    uFoamColor: { value: THREE.Color };
+  } | null = null;
   private lowPowerMode: boolean;
   private resizeObserver: ResizeObserver | null = null;
   private rafId: number | null = null;
@@ -208,10 +224,13 @@ export class SceneManager {
     this.onPadSelect = options.onPadSelect;
     this.onBeanTap = options.onBeanTap;
     this.onNpcTap = options.onNpcTap;
+    this.onFeatherTap = options.onFeatherTap;
     this.onFrameUpdate = options.onFrameUpdate;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#c8ecff');
+    const bgColor = new THREE.Color('#c8ecff');
+    this.scene.background = bgColor;
+    this.weatherLightingTargets.sceneBackground = bgColor;
 
     const { width, height } = this.measureContainer();
     this.viewportWidth = width;
@@ -277,6 +296,14 @@ export class SceneManager {
     return this.npcView;
   }
 
+  getWeatherView(): WeatherView | null {
+    return this.weatherView;
+  }
+
+  getEffectsView(): EffectsView | null {
+    return this.effectsView;
+  }
+
   syncBeanState(bean: JellyBeanEntity, mode: GameMode = 'regular'): void {
     this.pendingBeanState = { bean, mode };
     this.beanView?.syncState(bean, mode);
@@ -287,6 +314,11 @@ export class SceneManager {
     this.islandView?.syncFromState(state);
   }
 
+  syncWeatherState(weather: Pick<WeatherState, 'current' | 'driftingFeathers'>): void {
+    this.pendingWeatherState = weather;
+    this.weatherView?.syncState(weather);
+  }
+
   syncNpcState(drBubblegumAtDoor: boolean): void {
     this.pendingDrBubblegumAtDoor = drBubblegumAtDoor;
     this.npcView?.setAtDoor(drBubblegumAtDoor);
@@ -295,6 +327,20 @@ export class SceneManager {
   triggerDrBubblegumKnock(): void {
     this.npcView?.triggerKnock();
     this.islandView?.triggerFrontDoorKnock();
+  }
+
+  triggerHundredBeanBurst(tileId: string, count = 100): void {
+    const pos = this.islandView?.getPadPosition(tileId) ?? new THREE.Vector3(0, 0, 0);
+    this.effectsView?.triggerHundredBeanBurst(pos, count);
+  }
+
+  triggerTileSparkle(tileId: string, colorHex = '#ffe066', count = 10): void {
+    const pos = this.islandView?.getPadPosition(tileId) ?? new THREE.Vector3(0, 0, 0);
+    this.effectsView?.triggerSparkleBurst(pos, colorHex, count);
+  }
+
+  triggerLoomWeave(): void {
+    this.islandView?.triggerLoomWeave();
   }
 
   setPlacementMode(buildingType: BuildingType | null): void {
@@ -350,6 +396,12 @@ export class SceneManager {
     this.npcView?.dispose();
     this.npcView = null;
 
+    this.weatherView?.dispose();
+    this.weatherView = null;
+
+    this.effectsView?.dispose();
+    this.effectsView = null;
+
     this.islandView?.dispose();
     this.islandView = null;
 
@@ -388,6 +440,7 @@ export class SceneManager {
     const hemiLight = new THREE.HemisphereLight('#f2fbff', '#9fe0b4', 1.15);
     hemiLight.position.set(0, 20, 0);
     this.scene.add(hemiLight);
+    this.weatherLightingTargets.hemiLight = hemiLight;
 
     // Single shadow-casting directional sun light (1024x1024 shadow map per iPhone budget)
     const sunLight = new THREE.DirectionalLight('#fff6e5', 1.65);
@@ -403,24 +456,29 @@ export class SceneManager {
     sunLight.shadow.bias = -0.0005;
     sunLight.shadow.normalBias = 0.025;
     this.scene.add(sunLight);
+    this.weatherLightingTargets.sunLight = sunLight;
 
     // Subtle non-shadow bounce rim light so candy clay reads warmly from behind
     const rimLight = new THREE.DirectionalLight('#ffd9eb', 0.42);
     rimLight.position.set(-10, 6, -9);
     this.scene.add(rimLight);
+    this.weatherLightingTargets.rimLight = rimLight;
   }
 
   private setupSkyAndOcean(): void {
+    const skyUniforms = {
+      uTopColor: { value: new THREE.Color('#6ec8fa') },
+      uMidColor: { value: new THREE.Color('#b6e6ff') },
+      uHorizonColor: { value: new THREE.Color('#e3f7ff') },
+      uBottomColor: { value: new THREE.Color('#9edcf8') },
+    };
+    this.weatherLightingTargets.skyUniforms = skyUniforms;
+
     const skyGeo = new THREE.SphereGeometry(92, 24, 16);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
-      uniforms: {
-        uTopColor: { value: new THREE.Color('#6ec8fa') },
-        uMidColor: { value: new THREE.Color('#b6e6ff') },
-        uHorizonColor: { value: new THREE.Color('#e3f7ff') },
-        uBottomColor: { value: new THREE.Color('#9edcf8') },
-      },
+      uniforms: skyUniforms,
       vertexShader: SKY_VERTEX_SHADER,
       fragmentShader: SKY_FRAGMENT_SHADER,
     });
@@ -437,6 +495,7 @@ export class SceneManager {
       uFoamColor: { value: new THREE.Color('#f5fdff') },
     };
     this.oceanUniforms = oceanUniforms;
+    this.weatherLightingTargets.oceanUniforms = oceanUniforms;
 
     const oceanGeo = new THREE.CircleGeometry(82, 48);
     oceanGeo.rotateX(-Math.PI / 2);
@@ -459,6 +518,7 @@ export class SceneManager {
       roughness: 0.92,
       metalness: 0.0,
     });
+    this.weatherLightingTargets.cloudMaterial = cloudMat;
     const puffGeo = new THREE.IcosahedronGeometry(1, 1);
 
     const cloudSpecs: ReadonlyArray<{ x: number; y: number; z: number; scale: number }> = [
@@ -495,39 +555,55 @@ export class SceneManager {
 
   private async loadStarterIsland(): Promise<void> {
     try {
-      const [islandModel, houseModel, bedModel, larvaModel, appleModel, drBubblegumModel] =
-        await Promise.all([
-          this.assetLoader.loadModel(STARTER_ISLAND_MODEL, {
-            castShadow: true,
-            receiveShadow: true,
-          }),
-          this.assetLoader.loadModel(STARTER_HOUSE_MODEL, {
-            castShadow: true,
-            receiveShadow: true,
-          }),
-          this.assetLoader.loadModel(BED_PROP_MODEL, {
-            castShadow: true,
-            receiveShadow: true,
-          }),
-          this.assetLoader.loadModel(LARVA_MODEL, {
-            castShadow: true,
-            receiveShadow: false,
-          }),
-          this.assetLoader.loadModel(APPLE_MODEL, {
-            castShadow: true,
-            receiveShadow: false,
-          }),
-          this.assetLoader.loadModel(DR_BUBBLEGUM_MODEL, {
-            castShadow: true,
-            receiveShadow: false,
-          }),
-        ]);
+      const [
+        islandModel,
+        houseModel,
+        bedModel,
+        larvaModel,
+        appleModel,
+        drBubblegumModel,
+        blanketModel,
+        featherModel,
+      ] = await Promise.all([
+        this.assetLoader.loadModel(STARTER_ISLAND_MODEL, {
+          castShadow: true,
+          receiveShadow: true,
+        }),
+        this.assetLoader.loadModel(STARTER_HOUSE_MODEL, {
+          castShadow: true,
+          receiveShadow: true,
+        }),
+        this.assetLoader.loadModel(BED_PROP_MODEL, {
+          castShadow: true,
+          receiveShadow: true,
+        }),
+        this.assetLoader.loadModel(LARVA_MODEL, {
+          castShadow: true,
+          receiveShadow: false,
+        }),
+        this.assetLoader.loadModel(APPLE_MODEL, {
+          castShadow: true,
+          receiveShadow: false,
+        }),
+        this.assetLoader.loadModel(DR_BUBBLEGUM_MODEL, {
+          castShadow: true,
+          receiveShadow: false,
+        }),
+        this.assetLoader.loadModel(KNITTED_BLANKET_MODEL, {
+          castShadow: true,
+          receiveShadow: false,
+        }),
+        this.assetLoader.loadModel(FEATHER_MODEL, {
+          castShadow: false,
+          receiveShadow: false,
+        }),
+      ]);
 
       if (this.disposed) {
         return;
       }
 
-      // Mount IslandView managing raycastable plot pads, buildings, ghost highlights & popups
+      // Mount IslandView managing raycastable plot pads, buildings, crops, ghost highlights & popups
       this.islandView = new IslandView({
         islandModel,
         assetLoader: this.assetLoader,
@@ -550,10 +626,11 @@ export class SceneManager {
       bedModel.rotation.y = 0.56;
       this.islandAnchor.add(bedModel);
 
-      // Mount animated Larva Jelly Bean View
+      // Mount animated Larva Jelly Bean View with wearable Knitted Blanket
       this.beanView = new BeanView({
         larvaModel,
         appleTemplate: appleModel,
+        blanketTemplate: blanketModel,
         homePosition: LARVA_HOME_POSITION,
         bedPosition: LARVA_BED_POSITION,
       });
@@ -568,6 +645,20 @@ export class SceneManager {
         initialAtDoor: this.pendingDrBubblegumAtDoor,
       });
       this.islandAnchor.add(this.npcView.group);
+
+      // Mount WeatherView (Cozy Rain streaks, Chilly Wind leaves, lighting shift, clickable Feathers)
+      this.weatherView = new WeatherView({
+        featherTemplate: featherModel,
+        lightingTargets: this.weatherLightingTargets,
+      });
+      if (this.pendingWeatherState) {
+        this.weatherView.syncState(this.pendingWeatherState);
+      }
+      this.islandAnchor.add(this.weatherView.group);
+
+      // Mount EffectsView (Instanced 100-Jelly-Bean harvest fountain + island sparkles)
+      this.effectsView = new EffectsView();
+      this.islandAnchor.add(this.effectsView.group);
 
       if (!this.contextLost) {
         this.setStatus('ready');
@@ -585,6 +676,24 @@ export class SceneManager {
     }
 
     this.raycaster.setFromCamera(new THREE.Vector2(tap.ndcX, tap.ndcY), this.camera);
+
+    // Prioritize tapping drifting Chilly Wind feathers floating above the island
+    if (this.weatherView && !this.pendingPlacementMode) {
+      const featherTargets = this.weatherView.getFeatherRaycastTargets();
+      if (featherTargets.length > 0) {
+        const featherHits = this.raycaster.intersectObjects(featherTargets, true);
+        if (featherHits.length > 0 && featherHits[0]) {
+          const featherId = resolveFeatherIdFromHit(featherHits[0].object);
+          if (featherId) {
+            const hitPos = featherHits[0].point.clone();
+            this.islandAnchor.worldToLocal(hitPos);
+            this.effectsView?.triggerSparkleBurst(hitPos, '#ffd1ec', 10);
+            this.onFeatherTap?.(featherId);
+            return;
+          }
+        }
+      }
+    }
 
     // Prioritize tapping directly on Dr. Bubblegum when he is knocking at the door
     if (this.npcView && !this.pendingPlacementMode) {
@@ -769,6 +878,9 @@ export class SceneManager {
         this.viewportHeight,
       );
     }
+
+    this.weatherView?.update(dt);
+    this.effectsView?.update(dt);
 
     this.onFrameUpdate?.(dt, bubblePosition, floatingPopups, npcIndicator);
 
