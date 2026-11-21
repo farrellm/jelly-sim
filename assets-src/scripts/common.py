@@ -57,6 +57,24 @@ RING0_PLOT_PADS: list[tuple[str, float, float]] = [
     for i in range(6)
 ]
 
+# Ring 1 expansion terrain dimensions ("Give It Space" — 12 additional plot pads)
+RING1_INNER_RADIUS = RING0_TOP_RADIUS
+RING1_TOP_RADIUS = 7.25
+RING1_OUTER_RADIUS = 7.65
+RING1_PAD_RING_DISTANCE = 5.75
+
+# 12 canonical Ring 1 plot pad coordinates in Blender XY (Z = 0.0).
+# Pads 7..18 form a 12-tile concentric ring starting at North (+Y in Blender,
+# -Z in Three.js) stepping clockwise every 30 degrees.
+RING1_PLOT_PADS: list[tuple[str, float, float]] = [
+    (
+        f"plot_pad_{7 + i}",
+        round(RING1_PAD_RING_DISTANCE * math.cos(math.radians(90.0 - i * 30.0)), 4),
+        round(RING1_PAD_RING_DISTANCE * math.sin(math.radians(90.0 - i * 30.0)), 4),
+    )
+    for i in range(12)
+]
+
 
 # ---------------------------------------------------------------------------
 # Color & Principled BSDF Candy / Clay Material Palette
@@ -164,6 +182,18 @@ PALETTE: dict[str, tuple[str, float, float, float, float, float]] = {
     "yarn_peach": ("#FF96B6", 0.84, 0.0, 0.35, 0.0, 0.22),
     "yarn_butter": ("#FFE79B", 0.84, 0.0, 0.35, 0.0, 0.22),
     "yarn_mint": ("#8EE8B8", 0.84, 0.0, 0.35, 0.0, 0.22),
+    # Milestone 4: Ring 1 Expansion, Quiet Space Corner, Dug Hole & Gumdrop
+    "lollipop_pink": ("#FF5E9C", 0.16, 0.94, 0.05, 0.0, 0.72),
+    "lollipop_mint": ("#7CE8B5", 0.18, 0.90, 0.06, 0.0, 0.68),
+    "lollipop_stick": ("#FFF7EC", 0.45, 0.18, 0.22, 0.0, 0.45),
+    "hammock_sky": ("#7CC8FF", 0.78, 0.0, 0.35, 0.0, 0.25),
+    "hammock_lilac": ("#C79BFF", 0.78, 0.0, 0.35, 0.0, 0.25),
+    "hammock_rope": ("#F2DEC2", 0.82, 0.0, 0.35, 0.0, 0.24),
+    "hole_pit_dark": ("#2B1810", 0.96, 0.0, 0.45, 0.0, 0.05),
+    "dirt_mound": ("#8A5A3C", 0.86, 0.0, 0.35, 0.0, 0.20),
+    "dirt_clod": ("#A46F4B", 0.84, 0.0, 0.35, 0.0, 0.22),
+    "gumdrop_candy": ("#FF4F87", 0.22, 0.88, 0.08, 0.0, 0.65),
+    "sugar_crystal": ("#FFFDFB", 0.24, 0.75, 0.08, 0.0, 0.62),
 }
 
 
