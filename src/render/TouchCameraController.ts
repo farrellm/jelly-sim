@@ -85,7 +85,7 @@ export class TouchCameraController {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly element: HTMLElement | null;
   private readonly target: THREE.Vector3;
-  private readonly framingRadius: number;
+  private framingRadius: number;
   private readonly initialAzimuth: number;
   private readonly initialPolar: number;
   private readonly minPolarAngle: number;
@@ -170,6 +170,35 @@ export class TouchCameraController {
 
   setOnTap(handler: ((tap: TapEvent) => void) | undefined): void {
     this.onTap = handler;
+  }
+
+  /**
+   * Smoothly adapts camera framing distance when new island expansion rings unlock.
+   */
+  setFramingRadius(framingRadius: number, immediate = false): void {
+    if (!Number.isFinite(framingRadius) || framingRadius <= 0) {
+      return;
+    }
+    if (Math.abs(this.framingRadius - framingRadius) < 0.01) {
+      return;
+    }
+    this.framingRadius = framingRadius;
+    this.idealDistance = computeResponsiveDistance(
+      this.camera.aspect || 1,
+      this.camera.fov,
+      this.framingRadius,
+    );
+    this.minDistance = this.idealDistance * this.minZoomFactor;
+    this.maxDistance = this.idealDistance * this.maxZoomFactor;
+    this.targetRadius = THREE.MathUtils.clamp(
+      this.idealDistance,
+      this.minDistance,
+      this.maxDistance,
+    );
+    if (immediate) {
+      this.radius = this.targetRadius;
+      this.applyCameraTransform();
+    }
   }
 
   setAspect(aspect: number): void {

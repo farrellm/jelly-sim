@@ -195,6 +195,8 @@ export class SceneManager {
   private pendingWeatherState: Pick<WeatherState, 'current' | 'driftingFeathers'> | null = null;
   private pendingPlacementMode: BuildingType | null = null;
   private pendingDrBubblegumAtDoor = false;
+  private lastUnlockedRing = 0;
+  private sunLight: THREE.DirectionalLight | null = null;
   private viewportWidth: number;
   private viewportHeight: number;
   private oceanUniforms: {
@@ -312,6 +314,19 @@ export class SceneManager {
   syncIslandState(state: Pick<GameState, 'island'>): void {
     this.pendingIslandState = state;
     this.islandView?.syncFromState(state);
+
+    if (state.island.unlockedRing !== this.lastUnlockedRing) {
+      this.lastUnlockedRing = state.island.unlockedRing;
+      this.cameraController.setFramingRadius(state.island.unlockedRing >= 1 ? 7.35 : 5.45);
+      if (this.sunLight) {
+        const bound = state.island.unlockedRing >= 1 ? 10.8 : 8.5;
+        this.sunLight.shadow.camera.left = -bound;
+        this.sunLight.shadow.camera.right = bound;
+        this.sunLight.shadow.camera.top = bound;
+        this.sunLight.shadow.camera.bottom = -bound;
+        this.sunLight.shadow.camera.updateProjectionMatrix();
+      }
+    }
   }
 
   syncWeatherState(weather: Pick<WeatherState, 'current' | 'driftingFeathers'>): void {
@@ -341,6 +356,15 @@ export class SceneManager {
 
   triggerLoomWeave(): void {
     this.islandView?.triggerLoomWeave();
+  }
+
+  triggerDigHole(tileId: string): void {
+    this.islandView?.triggerDigEffect(tileId);
+  }
+
+  triggerRingUnlock(ring: number): void {
+    this.islandView?.triggerRingUnlockAnimation(ring);
+    this.effectsView?.triggerSparkleBurst(new THREE.Vector3(0, 0.5, 0), '#7ce88c', 16);
   }
 
   setPlacementMode(buildingType: BuildingType | null): void {
@@ -456,6 +480,7 @@ export class SceneManager {
     sunLight.shadow.bias = -0.0005;
     sunLight.shadow.normalBias = 0.025;
     this.scene.add(sunLight);
+    this.sunLight = sunLight;
     this.weatherLightingTargets.sunLight = sunLight;
 
     // Subtle non-shadow bounce rim light so candy clay reads warmly from behind
@@ -861,6 +886,10 @@ export class SceneManager {
 
     let bubblePosition: ProjectedBubblePosition | null = null;
     if (this.beanView) {
+      if (this.islandView) {
+        this.beanView.setQuietSpacePosition(this.islandView.getQuietSpaceRestPosition());
+        this.islandView.setQuietSpaceOccupied(this.beanView.isRelaxingInQuietSpace());
+      }
       this.beanView.update(dt);
       bubblePosition = this.beanView.projectSpeechBubble(
         this.camera,

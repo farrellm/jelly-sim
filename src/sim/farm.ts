@@ -311,6 +311,7 @@ function createSproutedVillagerBean(state: GameState, tileId: string): JellyBean
     needs: { ...INITIAL_STARTER_CONFIG.starterNeeds },
     anger: 0,
     isSleeping: false,
+    isInQuietSpace: false,
     blanketRemainingSec: 0,
     trade: null,
     hobby: null,

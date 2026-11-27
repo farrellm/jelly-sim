@@ -12,6 +12,7 @@ export interface ProjectedBubblePosition {
 export interface BeanVisualState {
   beanId: string;
   isSleeping: boolean;
+  isInQuietSpace: boolean;
   isHungry: boolean;
   isCold: boolean;
   isSleepy: boolean;
@@ -46,6 +47,14 @@ interface BurstParticle {
   duration: number;
 }
 
+interface SteamPuffParticle {
+  mesh: THREE.Mesh;
+  velocity: THREE.Vector3;
+  elapsed: number;
+  duration: number;
+  baseScale: number;
+}
+
 export const LARVA_HOME_POSITION = new THREE.Vector3(0.05, 0.0, 1.32);
 export const LARVA_BED_POSITION = new THREE.Vector3(-0.96, 0.29, 1.44);
 export const LARVA_DEFAULT_SCALE = 1.38;
@@ -56,6 +65,8 @@ const HAPPY_BOUNCE_DURATION = 0.52;
 const BLINK_INTERVAL_SEC = 3.4;
 const BLINK_DURATION_SEC = 0.14;
 const SLEEP_TRANSITION_SPEED = 2.6;
+const STEAM_PUFF_INTERVAL_SEC = 0.26;
+const STEAM_PUFF_DURATION_SEC = 0.78;
 
 const COLD_TINT_COLOR = new THREE.Color('#78c6ff');
 const ANGRY_TINT_COLOR = new THREE.Color('#ff2e4c');
@@ -130,17 +141,29 @@ export class BeanView {
 
   private readonly activeApples: ActiveAppleToss[] = [];
   private readonly burstParticles: BurstParticle[] = [];
+  private readonly steamPuffs: SteamPuffParticle[] = [];
   private readonly particleGeometry = new THREE.SphereGeometry(0.055, 8, 6);
   private readonly particleMaterials: THREE.MeshStandardMaterial[];
+  private readonly steamPuffGeometry = new THREE.SphereGeometry(0.068, 8, 6);
+  private readonly steamPuffMaterial = new THREE.MeshStandardMaterial({
+    color: '#fff2f5',
+    roughness: 0.92,
+    metalness: 0.0,
+    transparent: true,
+    opacity: 0.82,
+  });
 
   private readonly tempWorldAnchor = new THREE.Vector3();
   private readonly tempProjected = new THREE.Vector3();
   private readonly tempPos = new THREE.Vector3();
   private readonly tempTint = new THREE.Color();
 
+  private quietSpacePosition: THREE.Vector3 | null = null;
+
   private visualState: BeanVisualState = {
     beanId: 'bean-1',
     isSleeping: false,
+    isInQuietSpace: false,
     isHungry: false,
     isCold: false,
     isSleepy: false,
@@ -152,6 +175,8 @@ export class BeanView {
 
   private elapsedSec = 0;
   private sleepBlend = 0;
+  private quietSpaceBlend = 0;
+  private steamSpawnTimer = 0;
   private blanketPopProgress = 0;
   private eatAnimRemaining = 0;
   private happyAnimRemaining = 0;
@@ -251,12 +276,29 @@ export class BeanView {
     return this.blanketNode.visible;
   }
 
+  getActiveSteamPuffCount(): number {
+    return this.steamPuffs.length;
+  }
+
+  isRelaxingInQuietSpace(): boolean {
+    return this.visualState.isInQuietSpace && this.quietSpaceBlend > 0.35;
+  }
+
+  getQuietSpaceBlend(): number {
+    return this.quietSpaceBlend;
+  }
+
+  setQuietSpacePosition(pos: THREE.Vector3 | null): void {
+    this.quietSpacePosition = pos ? pos.clone() : null;
+  }
+
   syncState(bean: JellyBeanEntity, mode: GameMode = 'regular'): void {
     const hadBlanket = this.visualState.hasBlanket;
     const hasBlanket = bean.blanketRemainingSec > 0;
     this.visualState = {
       beanId: bean.id,
       isSleeping: bean.isSleeping,
+      isInQuietSpace: Boolean(bean.isInQuietSpace),
       isHungry: bean.needs.hunger < LOW_NEED_THRESHOLD,
       isCold: bean.needs.warmth < LOW_NEED_THRESHOLD,
       isSleepy: !bean.isSleeping && bean.needs.sleep < LOW_NEED_THRESHOLD,
@@ -334,6 +376,7 @@ export class BeanView {
 
     this.updateAppleTosses(dt);
     this.updateBurstParticles(dt);
+    this.updateSteamPuffs(dt);
 
     if (this.eatAnimRemaining > 0) {
       this.eatAnimRemaining = Math.max(0, this.eatAnimRemaining - dt);
@@ -353,10 +396,30 @@ export class BeanView {
       }
     }
 
+    // Smoothly transition into the Quiet Space Corner hammock when relaxing
+    const targetQuiet =
+      this.visualState.isInQuietSpace && !this.visualState.isSleeping && this.quietSpacePosition
+        ? 1
+        : 0;
+    if (this.quietSpaceBlend !== targetQuiet) {
+      const step = SLEEP_TRANSITION_SPEED * dt;
+      if (this.quietSpaceBlend < targetQuiet) {
+        this.quietSpaceBlend = Math.min(1, this.quietSpaceBlend + step);
+      } else {
+        this.quietSpaceBlend = Math.max(0, this.quietSpaceBlend - step);
+      }
+    }
+
     const smoothSleep = this.sleepBlend * this.sleepBlend * (3 - 2 * this.sleepBlend);
-    const transitHop = Math.sin(this.sleepBlend * Math.PI) * 0.42;
+    const smoothQuiet =
+      this.quietSpaceBlend * this.quietSpaceBlend * (3 - 2 * this.quietSpaceBlend);
+    const transitHop =
+      Math.sin(this.sleepBlend * Math.PI) * 0.42 + Math.sin(this.quietSpaceBlend * Math.PI) * 0.48;
 
     this.tempPos.lerpVectors(this.homePosition, this.bedPosition, smoothSleep);
+    if (this.quietSpacePosition && smoothQuiet > 0) {
+      this.tempPos.lerp(this.quietSpacePosition, smoothQuiet);
+    }
 
     let bounceY = 0;
     let scaleY = 1;
@@ -384,6 +447,13 @@ export class BeanView {
       scaleY = 0.94 + breath * 0.055;
       rotZ = Math.sin(this.elapsedSec * 0.95) * 0.05;
       rotX = 0.08;
+    } else if (this.visualState.isInQuietSpace && smoothQuiet > 0.35) {
+      // Relaxed hammock lounge pose: reclined gentle side-to-side sway & blissful breathing
+      const breath = Math.sin(this.elapsedSec * 1.5);
+      scaleY = 0.95 + breath * 0.04;
+      rotX = -0.22 * smoothQuiet;
+      rotZ = Math.sin(this.elapsedSec * 1.45) * 0.13 * smoothQuiet;
+      bounceY = Math.sin(this.elapsedSec * 1.45) * 0.025;
     } else {
       // Awake idle jelly bounce modulated by mood & urgent needs
       const speed = this.visualState.isHungry
@@ -504,6 +574,11 @@ export class BeanView {
     }
     this.burstParticles.length = 0;
 
+    for (const puff of this.steamPuffs) {
+      this.fxContainer.remove(puff.mesh);
+    }
+    this.steamPuffs.length = 0;
+
     for (const entry of this.bodyMaterials) {
       entry.material.dispose();
     }
@@ -514,6 +589,8 @@ export class BeanView {
       mat.dispose();
     }
     this.particleMaterials.length = 0;
+    this.steamPuffGeometry.dispose();
+    this.steamPuffMaterial.dispose();
     this.fallbackBlanketGeometry?.dispose();
     this.fallbackBlanketMaterial?.dispose();
 
@@ -596,6 +673,68 @@ export class BeanView {
     }
   }
 
+  private updateSteamPuffs(dt: number): void {
+    const shouldEmitSteam =
+      this.visualState.isAngry &&
+      !this.visualState.isSleeping &&
+      !this.visualState.isInQuietSpace;
+
+    if (shouldEmitSteam) {
+      this.steamSpawnTimer -= dt;
+      if (this.steamSpawnTimer <= 0) {
+        this.steamSpawnTimer = this.visualState.isMegaTantrum
+          ? STEAM_PUFF_INTERVAL_SEC * 0.55
+          : STEAM_PUFF_INTERVAL_SEC;
+        this.spawnAngrySteamPair();
+      }
+    } else {
+      this.steamSpawnTimer = 0;
+    }
+
+    for (let i = this.steamPuffs.length - 1; i >= 0; i -= 1) {
+      const p = this.steamPuffs[i];
+      if (!p) continue;
+      p.elapsed += dt;
+      const t = Math.min(1, p.elapsed / p.duration);
+      p.mesh.position.addScaledVector(p.velocity, dt);
+      p.velocity.x *= Math.max(0, 1 - dt * 1.4);
+      const scaleCurve =
+        t < 0.35 ? 0.45 + (t / 0.35) * 0.85 : Math.max(0.01, 1.3 * (1 - (t - 0.35) / 0.65));
+      p.mesh.scale.setScalar(p.baseScale * scaleCurve);
+
+      if (t >= 1) {
+        this.fxContainer.remove(p.mesh);
+        this.steamPuffs.splice(i, 1);
+      }
+    }
+  }
+
+  private spawnAngrySteamPair(): void {
+    const baseOrigin = this.larvaContainer.position;
+    for (const side of [-1, 1] as const) {
+      const mesh = new THREE.Mesh(this.steamPuffGeometry, this.steamPuffMaterial);
+      mesh.position.set(
+        baseOrigin.x + side * 0.24,
+        baseOrigin.y + 0.68,
+        baseOrigin.z + 0.04,
+      );
+      mesh.scale.setScalar(0.45);
+      this.fxContainer.add(mesh);
+
+      this.steamPuffs.push({
+        mesh,
+        velocity: new THREE.Vector3(
+          side * (0.28 + 0.08 * Math.sin(this.elapsedSec * 7 + side)),
+          0.78 + (side > 0 ? 0.1 : 0),
+          0.06,
+        ),
+        elapsed: 0,
+        duration: STEAM_PUFF_DURATION_SEC,
+        baseScale: this.visualState.isMegaTantrum ? 1.25 : 0.95,
+      });
+    }
+  }
+
   private updateFacialExpressions(dt: number): void {
     // Periodic natural blink timer
     this.blinkTimer -= dt;
@@ -603,11 +742,15 @@ export class BeanView {
       this.blinkTimer = BLINK_INTERVAL_SEC;
     }
     const isBlinking = this.blinkTimer <= 0 && this.blinkTimer > -BLINK_DURATION_SEC;
+    const isRelaxing = this.visualState.isInQuietSpace && !this.visualState.isSleeping;
 
     if (this.eyesNode) {
       let eyeScaleY = 1;
       if (this.visualState.isSleeping) {
         eyeScaleY = 0.12;
+      } else if (isRelaxing) {
+        // Blissful relaxed half-closed hammock eyes
+        eyeScaleY = 0.32;
       } else if (this.eatAnimRemaining > 0) {
         // Happy squinting eyes while chomping
         eyeScaleY = 0.42 + 0.12 * Math.sin(this.elapsedSec * 18);
@@ -615,6 +758,8 @@ export class BeanView {
         eyeScaleY = 0.12;
       } else if (this.visualState.isSleepy) {
         eyeScaleY = 0.52;
+      } else if (this.visualState.isAngry) {
+        eyeScaleY = 0.82;
       } else if (this.visualState.isHungry) {
         eyeScaleY = 1.12;
       }
@@ -635,6 +780,12 @@ export class BeanView {
       } else if (this.visualState.isSleeping) {
         mouthScaleX = 0.65;
         mouthScaleY = 0.72;
+      } else if (isRelaxing) {
+        mouthScaleX = 1.18;
+        mouthScaleY = 0.82;
+      } else if (this.visualState.isAngry) {
+        mouthScaleX = 0.76;
+        mouthScaleY = 0.62;
       } else if (this.visualState.isHungry) {
         const cry = 0.5 + 0.5 * Math.sin(this.elapsedSec * 9);
         mouthScaleX = 1.05;
@@ -655,23 +806,27 @@ export class BeanView {
     }
 
     if (this.browsNode) {
-      const browOffsetY = this.visualState.isAngry
-        ? -0.025
-        : this.visualState.isHungry || this.happyAnimRemaining > 0
-          ? 0.015
-          : 0;
+      const browOffsetY = isRelaxing
+        ? 0.015
+        : this.visualState.isAngry
+          ? -0.032
+          : this.visualState.isHungry || this.happyAnimRemaining > 0
+            ? 0.015
+            : 0;
       this.browsNode.position.y = this.baseBrowsPosY + browOffsetY;
     }
 
-    // Brow tilts: angry furrows inward, cold/sleepy tilts worried outward
+    // Brow tilts: angry furrows inward, cold/sleepy tilts worried outward, hammock relaxes flat
     let leftDelta = 0;
     let rightDelta = 0;
-    if (this.visualState.isAngry) {
-      leftDelta = -0.32;
-      rightDelta = 0.32;
-    } else if (this.visualState.isCold || this.visualState.isSleepy) {
-      leftDelta = 0.22;
-      rightDelta = -0.22;
+    if (!isRelaxing) {
+      if (this.visualState.isAngry) {
+        leftDelta = -0.36;
+        rightDelta = 0.36;
+      } else if (this.visualState.isCold || this.visualState.isSleepy) {
+        leftDelta = 0.22;
+        rightDelta = -0.22;
+      }
     }
 
     if (this.browLeftNode) {

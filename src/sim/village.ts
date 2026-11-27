@@ -1,5 +1,5 @@
 import { NEED_MAX, NEED_MIN, stageForLevel, xpForLevel } from './constants';
-import { clamp, getNeedFloor } from './needs';
+import { clamp, getNeedFloor, giveItSpace } from './needs';
 import type {
   BuildingType,
   DispatchResult,
@@ -141,13 +141,14 @@ export const BUILDING_CATALOG: readonly BuildingDefinition[] = [
   {
     type: 'quiet_space_corner',
     name: 'Quiet Space Corner',
-    shortDesc: 'Give It Space! Calms anger to 0 & unlocks Ring 1.',
+    shortDesc: 'Give It Space! Unlocks Ring 1 (+12 plots), clears Anger to 0 & adds +20% Mood floor.',
     costJellyCoins: 0,
     costBeanBucks: 14,
     requiredRing: 0,
     maxCount: 1,
-    buildable: false,
-    unlockHint: 'Ring 1 expansion unlocks soon',
+    buildable: true,
+    modelPath: 'assets/models/quiet_space_corner.glb',
+    iconPath: 'assets/icons/quiet_space_corner.png',
   },
   {
     type: 'kitchen_annex',
@@ -306,6 +307,10 @@ export function placeBuilding(
   tileId: string,
   nowMs?: number,
 ): DispatchResult {
+  if (buildingType === 'quiet_space_corner') {
+    return giveItSpace(state, tileId, nowMs);
+  }
+
   const nextLastTickMs = nowMs !== undefined ? Math.max(state.lastTickMs, nowMs) : state.lastTickMs;
   const events: SimEvent[] = [];
 

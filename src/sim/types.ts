@@ -36,6 +36,7 @@ export interface JellyBeanEntity {
   needs: BeanNeeds;
   anger: number;
   isSleeping: boolean;
+  isInQuietSpace: boolean;
   blanketRemainingSec: number;
   trade: string | null;
   hobby: string | null;
@@ -169,6 +170,8 @@ export interface GameState {
     vikingPierUnlocked: boolean;
     tiles: Record<string, TileState>;
     dugHoles: string[];
+    /** Rolling timestamps (ms) of recent hole digs for 5-minute diminishing returns. */
+    holeDigTimestampsMs: number[];
   };
   beans: JellyBeanEntity[];
   activeBeanId: string;
@@ -179,6 +182,7 @@ export interface GameState {
     candyCanes: number;
     feathers: number;
     blankets: number;
+    candyShards: number;
     swords: SwordItem[];
   };
   unlocks: {
@@ -226,7 +230,11 @@ export type SimAction =
   | { type: 'COLLECT_FEATHER'; featherId?: string; fromMiniGame?: boolean }
   | { type: 'KNIT_BLANKET' }
   | { type: 'CLAIM_QUEST_REWARD'; questId?: string }
-  | { type: 'REQUEST_RADIANT_TASK' };
+  | { type: 'REQUEST_RADIANT_TASK' }
+  | { type: 'DIG_HOLE'; tileId: string; beanId?: string }
+  | { type: 'REFILL_HOLE'; tileId: string }
+  | { type: 'GIVE_IT_SPACE'; tileId?: string }
+  | { type: 'USE_QUIET_SPACE'; beanId?: string; relaxing?: boolean };
 
 export type SimEvent =
   | { type: 'ONBOARDING_COMPLETED'; beanName: string; parentTitle: string }
@@ -307,6 +315,35 @@ export type SimEvent =
       nextQuestId: string | null;
     }
   | { type: 'RADIANT_TASK_ASSIGNED'; taskId: string; title: string }
+  | {
+      type: 'HOLE_DUG';
+      tileId: string;
+      beanId: string;
+      angerReduced: number;
+      remainingAnger: number;
+      lootType: 'none' | 'coins' | 'candy_shard';
+      coinsFound: number;
+      candyShardsFound: number;
+      xpGained: number;
+      diminishingFactor: number;
+    }
+  | { type: 'HOLE_REFILLED'; tileId: string }
+  | {
+      type: 'SPACE_GIVEN';
+      newRing: 1 | 2 | 3;
+      quietSpaceTileId: string | null;
+      bucksSpent: number;
+      maxSpaceCapacity: number;
+      moodFloorBonus: number;
+      xpGained: number;
+    }
+  | {
+      type: 'QUIET_SPACE_CHANGED';
+      beanId: string;
+      inQuietSpace: boolean;
+      angerReduced: number;
+      xpGained: number;
+    }
   | { type: 'LEVEL_UP'; beanId: string; newLevel: number; newStage: LifeStage }
   | { type: 'ACTION_REJECTED'; actionType: SimAction['type']; reason: string };
 

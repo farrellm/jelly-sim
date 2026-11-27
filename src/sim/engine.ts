@@ -18,7 +18,17 @@ import {
   tickFarmTiles,
   waterCrop,
 } from './farm';
-import { clamp, getNeedFloor, tickBeanNeeds } from './needs';
+import {
+  clamp,
+  digHole,
+  getNeedFloor,
+  giveItSpace,
+  hasQuietSpaceCorner,
+  isIslandCrowded,
+  refillHole,
+  tickBeanNeeds,
+  useQuietSpace,
+} from './needs';
 import {
   applyQuestProgressAfterEvents,
   claimQuestReward,
@@ -104,6 +114,7 @@ export function createInitialState(options: CreateInitialStateOptions = {}): Gam
     needs: { ...INITIAL_STARTER_CONFIG.starterNeeds },
     anger: 0,
     isSleeping: false,
+    isInQuietSpace: false,
     blanketRemainingSec: 0,
     trade: null,
     hobby: null,
@@ -134,6 +145,7 @@ export function createInitialState(options: CreateInitialStateOptions = {}): Gam
       vikingPierUnlocked: false,
       tiles: createStarterTiles(),
       dugHoles: [],
+      holeDigTimestampsMs: [],
     },
     beans: [starterBean],
     activeBeanId: starterBean.id,
@@ -144,6 +156,7 @@ export function createInitialState(options: CreateInitialStateOptions = {}): Gam
       candyCanes: 0,
       feathers: 0,
       blankets: 0,
+      candyShards: 0,
       swords: [],
     },
     unlocks: {
@@ -395,6 +408,7 @@ function reduceCoreAction(state: GameState, action: SimAction, nowMs?: number): 
           beans: updateBeanById(state.beans, target.id, (b) => ({
             ...b,
             isSleeping: nextSleeping,
+            isInQuietSpace: nextSleeping ? false : b.isInQuietSpace,
           })),
         },
         events,
@@ -706,6 +720,22 @@ function reduceCoreAction(state: GameState, action: SimAction, nowMs?: number): 
     case 'REQUEST_RADIANT_TASK': {
       return requestRadiantTask(state, nowMs);
     }
+
+    case 'DIG_HOLE': {
+      return digHole(state, action.tileId, nowMs, action.beanId);
+    }
+
+    case 'REFILL_HOLE': {
+      return refillHole(state, action.tileId, nowMs);
+    }
+
+    case 'GIVE_IT_SPACE': {
+      return giveItSpace(state, action.tileId, nowMs);
+    }
+
+    case 'USE_QUIET_SPACE': {
+      return useQuietSpace(state, action.beanId, action.relaxing, nowMs);
+    }
   }
 }
 
@@ -727,11 +757,16 @@ export function tick(state: GameState, dtSeconds: number, nowMs?: number): GameS
   const weatherStep = tickWeather(state, dtSeconds, nextLastTickMs, { isOffline: false });
   const activeWeather = weatherStep.weather.current;
 
+  const crowded = isIslandCrowded(state);
+  const hasQuietSpace = hasQuietSpaceCorner(state);
+
   const nextBeans = state.beans.map((bean) =>
     tickBeanNeeds(bean, dtSeconds, {
       mode: state.mode,
       weather: activeWeather,
       isOffline: false,
+      isCrowded: crowded,
+      hasQuietSpace,
     }),
   );
 
@@ -833,6 +868,8 @@ export function applyOfflineCatchUp(state: GameState, nowMs: number): OfflineCat
         mode: state.mode,
         weather: state.weather.current,
         isOffline: true,
+        isCrowded: isIslandCrowded({ island: { ...state.island, tiles }, beans }),
+        hasQuietSpace: hasQuietSpaceCorner({ island: { ...state.island, tiles } }),
       });
 
       // Kitchen Skills autonomous cooking during offline catch-up (DESIGN.md §6.4).

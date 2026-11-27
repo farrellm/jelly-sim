@@ -170,11 +170,48 @@ describe('BeanView', () => {
     view.update(0.03);
     expect(mock.eyes.scale.y).toBeCloseTo(0.52, 2);
 
-    // Angry pose: furrowed inward brows
+    // Angry pose: furrowed inward brows + rising steam puffs!
     view.syncState({ ...baseBean, anger: 70 }, 'regular');
     view.update(0.03);
     expect(mock.browL.rotation.z).toBeLessThan(-0.2);
     expect(mock.browR.rotation.z).toBeGreaterThan(0.2);
+    expect(view.getActiveSteamPuffCount()).toBeGreaterThan(0);
+
+    // Calming anger stops new steam puffs and existing puffs fade out
+    view.syncState({ ...baseBean, anger: 0 }, 'regular');
+    for (let i = 0; i < 25; i += 1) {
+      view.update(0.05);
+    }
+    expect(view.getActiveSteamPuffCount()).toBe(0);
+
+    view.dispose();
+  });
+
+  it('transitions into relaxed hammock pose when chilling in Quiet Space Corner (PR-15)', () => {
+    const mock = createMockLarvaModel();
+    const view = new BeanView({
+      larvaModel: mock.root,
+      appleTemplate: createMockApple(),
+    });
+
+    const hammockPos = new THREE.Vector3(5.75, 0.52, 0.0);
+    view.setQuietSpacePosition(hammockPos);
+
+    const baseBean = getActiveBean(createInitialState());
+    view.syncState({ ...baseBean, isInQuietSpace: true, anger: 0 }, 'regular');
+
+    for (let i = 0; i < 25; i += 1) {
+      view.update(0.04);
+    }
+
+    const rig = view.getLarvaRig();
+    expect(view.isRelaxingInQuietSpace()).toBe(true);
+    expect(view.getQuietSpaceBlend()).toBeCloseTo(1, 3);
+    expect(rig.position.x).toBeCloseTo(hammockPos.x, 2);
+    expect(rig.position.z).toBeCloseTo(hammockPos.z, 2);
+    expect(rig.rotation.x).toBeLessThan(-0.15); // Laid-back hammock recline
+    expect(mock.eyes.scale.y).toBeCloseTo(0.32, 2); // Blissful half-closed eyes
+    expect(mock.browL.rotation.z).toBeCloseTo(0, 3); // Relaxed flat brows
 
     view.dispose();
   });

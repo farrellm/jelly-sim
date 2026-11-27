@@ -632,6 +632,15 @@ export function getActiveMainQuestView(state: GameState): ActiveQuestView | null
   if (!def) return null;
 
   const progress = def.evaluate(state);
+  let sternTemplate = progress.completed ? def.sternCompletion : def.sternBriefing;
+  if (
+    def.id === 'q6_give_it_space' &&
+    !progress.completed &&
+    state.quests.counters.holesDug >= 3
+  ) {
+    sternTemplate =
+      'Ahem! I count {holesDug} holes dug into my lovely starter lawn! Digging holes vents a bit of steam, {parentTitle}, but {beanName} still needs 14 Bean Bucks to truly Give It Space!';
+  }
   return {
     id: def.id,
     kind: 'main',
@@ -639,9 +648,9 @@ export function getActiveMainQuestView(state: GameState): ActiveQuestView | null
     totalMainQuests: MAIN_QUESTS.length,
     title: def.title,
     objective: formatDrBubblegumLine(def.objective, state),
-    sternDialogue: formatDrBubblegumLine(
-      progress.completed ? def.sternCompletion : def.sternBriefing,
-      state,
+    sternDialogue: formatDrBubblegumLine(sternTemplate, state).replace(
+      /\{holesDug\}/g,
+      String(state.quests.counters.holesDug),
     ),
     warmDialogue: formatDrBubblegumLine(
       progress.completed ? def.warmCompletion : def.warmHint,
@@ -761,6 +770,10 @@ export function applyQuestProgressAfterEvents(
         break;
       case 'BLANKET_KNITTED':
         counters.blanketsKnitted += 1;
+        countersChanged = true;
+        break;
+      case 'HOLE_DUG':
+        counters.holesDug += 1;
         countersChanged = true;
         break;
       default:

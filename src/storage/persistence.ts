@@ -7,7 +7,7 @@ import {
 } from '../sim/constants';
 import { createInitialState, sanitizeLabel } from '../sim/engine';
 import { isCropId } from '../sim/farm';
-import { clamp, getNeedFloor } from '../sim/needs';
+import { clamp, createRing1Tiles, getNeedFloor } from '../sim/needs';
 import { createDefaultQuestCounters } from '../sim/quests';
 import { normalizeSeed } from '../sim/rng';
 import { rollNextWeather } from '../sim/weather';
@@ -156,6 +156,7 @@ function validateAndNormalizeBean(raw: unknown, floor: number): JellyBeanEntity 
     },
     anger: clamp(asFiniteNumber(raw.anger) ?? 0, NEED_MIN, NEED_MAX),
     isSleeping: Boolean(raw.isSleeping),
+    isInQuietSpace: Boolean(raw.isInQuietSpace),
     blanketRemainingSec: asNonNegativeNumber(raw.blanketRemainingSec, 0),
     trade: typeof raw.trade === 'string' ? raw.trade : null,
     hobby: typeof raw.hobby === 'string' ? raw.hobby : null,
@@ -429,8 +430,19 @@ export function migrateState(
     island: {
       unlockedRing,
       vikingPierUnlocked: Boolean(rawIsland.vikingPierUnlocked),
-      tiles: normalizeTiles(rawIsland.tiles, defaults.island.tiles),
+      tiles: (() => {
+        const baseNormalized = normalizeTiles(rawIsland.tiles, defaults.island.tiles);
+        if (unlockedRing >= 1) {
+          return { ...createRing1Tiles(), ...baseNormalized };
+        }
+        return baseNormalized;
+      })(),
       dugHoles: asStringArray(rawIsland.dugHoles, []),
+      holeDigTimestampsMs: Array.isArray(rawIsland.holeDigTimestampsMs)
+        ? rawIsland.holeDigTimestampsMs.filter(
+            (v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0,
+          )
+        : [],
     },
     beans,
     activeBeanId,
@@ -441,6 +453,7 @@ export function migrateState(
       candyCanes: Math.floor(asNonNegativeNumber(rawInventory.candyCanes, 0)),
       feathers: Math.floor(asNonNegativeNumber(rawInventory.feathers, 0)),
       blankets: Math.floor(asNonNegativeNumber(rawInventory.blankets, 0)),
+      candyShards: Math.floor(asNonNegativeNumber(rawInventory.candyShards, 0)),
       swords: normalizeSwords(rawInventory.swords),
     },
     unlocks: {

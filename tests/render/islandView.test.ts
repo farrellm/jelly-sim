@@ -51,6 +51,30 @@ function createFakeAssetLoader(): AssetLoader {
           sign.name = 'BurgerSign';
           sign.position.y = 1.2;
           scene.add(sign);
+        } else if (url.includes('island_ring1')) {
+          scene.name = 'island_ring1';
+          for (let i = 7; i <= 18; i += 1) {
+            const angle = ((i - 7) / 12) * Math.PI * 2;
+            const pad = new THREE.Group();
+            pad.name = `plot_pad_${i}`;
+            pad.position.set(Math.cos(angle) * 5.75, 0, Math.sin(angle) * 5.75);
+            const padMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 0.05, 1));
+            padMesh.name = `plot_pad_${i}_1`;
+            pad.add(padMesh);
+            scene.add(pad);
+          }
+        } else if (url.includes('quiet_space_corner')) {
+          scene.name = 'quiet_space_corner';
+          const hammock = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.15, 0.45));
+          hammock.name = 'HammockBed';
+          hammock.position.set(0, 0.36, 0);
+          const restSocket = new THREE.Object3D();
+          restSocket.name = 'RestSocket';
+          restSocket.position.set(0, 0.14, 0);
+          hammock.add(restSocket);
+          scene.add(hammock);
+        } else if (url.includes('dug_hole')) {
+          scene.name = 'dug_hole';
         }
 
         return { scene } as unknown as GLTF;
@@ -181,6 +205,74 @@ describe('PR-09 IslandView 3D building mounting, placement highlights & floating
       islandView.update(0.05);
     }
     expect(islandView.getActivePopupCount()).toBe(0);
+
+    islandView.dispose();
+  });
+
+  it('mounts island_ring1.glb with snap animation, renders instanced dug holes + dirt puffs, and exposes Quiet Space RestSocket (PR-15)', async () => {
+    const loader = createFakeAssetLoader();
+    const houseModel = await loader.loadModel('assets/models/starter_house.glb');
+    const islandView = new IslandView({
+      islandModel: createMockIslandModel(),
+      assetLoader: loader,
+      initialHouseModel: houseModel,
+    });
+
+    let state = {
+      ...createInitialState({ nowMs: 1_000, onboarded: true }),
+      currencies: { jellyCoins: 100, beanBucks: 14, bonusBeans: 0 },
+    };
+
+    islandView.syncFromState(state);
+    await flushPromises();
+    expect(islandView.isRing1Mounted()).toBe(false);
+    expect(islandView.getPlotPadIds()).toHaveLength(7);
+
+    // Dig two holes -> instanced dug_hole mesh count jumps to 2 & dirt puffs erupt
+    state = dispatch(state, { type: 'DIG_HOLE', tileId: 'plot_pad_1' }, 2_000).state;
+    state = dispatch(state, { type: 'DIG_HOLE', tileId: 'plot_pad_2' }, 3_000).state;
+    islandView.syncFromState(state);
+    islandView.triggerDigEffect('plot_pad_1');
+    await flushPromises();
+
+    expect(islandView.getMountedDugHoleIds().sort()).toEqual(['plot_pad_1', 'plot_pad_2']);
+    expect(islandView.getDugHoleInstancedMesh().count).toBe(2);
+    expect(islandView.getDugHoleInstancedMesh().visible).toBe(true);
+    expect(islandView.getActiveDirtPuffCount()).toBeGreaterThan(0);
+
+    // Advance dirt puff particles cleanly until settled
+    for (let i = 0; i < 20; i += 1) {
+      islandView.update(0.05);
+    }
+    expect(islandView.getActiveDirtPuffCount()).toBe(0);
+
+    // Refill plot_pad_2 -> instanced hole count drops to 1
+    state = dispatch(state, { type: 'REFILL_HOLE', tileId: 'plot_pad_2' }, 4_000).state;
+    islandView.syncFromState(state);
+    expect(islandView.getDugHoleInstancedMesh().count).toBe(1);
+
+    // Unlock Ring 1 via "Give It Space" (14 BB) -> loads island_ring1.glb + mounts quiet_space_corner.glb
+    state = dispatch(state, { type: 'GIVE_IT_SPACE' }, 5_000).state;
+    islandView.syncFromState(state);
+    await flushPromises();
+    await flushPromises();
+
+    expect(islandView.isRing1Mounted()).toBe(true);
+    expect(islandView.getPlotPadIds()).toHaveLength(19); // 7 Ring 0 + 12 Ring 1 pads
+    expect(islandView.getMountedBuildingTypes().plot_pad_7).toBe('quiet_space_corner');
+    expect(islandView.getRing1SnapProgress()).toBeLessThan(1);
+
+    // Complete Ring 1 snap-in animation
+    for (let i = 0; i < 25; i += 1) {
+      islandView.update(0.05);
+    }
+    expect(islandView.getRing1SnapProgress()).toBe(1);
+    expect(islandView.getRing1Group().position.y).toBeCloseTo(0, 4);
+
+    // Quiet Space Corner exposes RestSocket position for BeanView hammock pose
+    const restPos = islandView.getQuietSpaceRestPosition();
+    expect(restPos).not.toBeNull();
+    expect(restPos!.y).toBeGreaterThan(0.3);
 
     islandView.dispose();
   });

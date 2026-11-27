@@ -3,7 +3,7 @@ import { getCropGrowthStage, isAppleTreeReady } from '../sim/farm';
 import type { BuildingType, CropGrowthStage, CropId, GameState, TileState } from '../sim/types';
 import { AssetLoader } from './AssetLoader';
 
-export type FloatingPopupAccent = 'coin' | 'buck' | 'xp' | 'burger' | 'crop';
+export type FloatingPopupAccent = 'coin' | 'buck' | 'xp' | 'burger' | 'crop' | 'anger';
 
 export interface ProjectedFloatingPopup {
   id: number;
@@ -47,6 +47,9 @@ interface MountedBuilding {
   loomShuttleNode: THREE.Object3D | null;
   loomShuttleBaseX: number;
   loomWeaveRemaining: number;
+  hammockBedNode: THREE.Object3D | null;
+  hammockBaseRotZ: number;
+  restSocketNode: THREE.Object3D | null;
 }
 
 interface MountedCrop {
@@ -75,12 +78,29 @@ interface CoinBurstItem {
   duration: number;
 }
 
+interface DirtPuffItem {
+  mesh: THREE.Mesh;
+  velocity: THREE.Vector3;
+  rotVelocity: THREE.Vector3;
+  baseScale: number;
+  elapsed: number;
+  duration: number;
+}
+
+interface MountedDugHoleState {
+  popProgress: number;
+  rotationY: number;
+}
+
 export const CANONICAL_PLOT_PAD_RE = /^plot_pad_\d+$/;
 
 const PAD_SURFACE_Y = 0.026;
 const FLOAT_POPUP_DURATION = 1.35;
 const DOOR_FLUSH_DURATION = 0.72;
 const COIN_BURST_DURATION = 0.75;
+const RING1_SNAP_DURATION = 0.85;
+const DIRT_PUFF_DURATION = 0.62;
+const MAX_DUG_HOLES = 20;
 
 export const BUILDING_MODEL_PATHS: Partial<Record<BuildingType, string>> = {
   starter_house: 'assets/models/starter_house.glb',
@@ -89,7 +109,11 @@ export const BUILDING_MODEL_PATHS: Partial<Record<BuildingType, string>> = {
   garden_plot: 'assets/models/garden_plot.glb',
   apple_tree: 'assets/models/apple_tree.glb',
   feather_loom: 'assets/models/feather_loom.glb',
+  quiet_space_corner: 'assets/models/quiet_space_corner.glb',
 };
+
+const RING1_MODEL_PATH = 'assets/models/island_ring1.glb';
+const DUG_HOLE_MODEL_PATH = 'assets/models/dug_hole.glb';
 
 export const CROP_MODEL_PATHS: Record<CropId, string> = {
   parsley: 'assets/models/crop_parsley.glb',
@@ -173,6 +197,8 @@ export class IslandView {
 
   private readonly assetLoader: AssetLoader;
   private readonly islandModel: THREE.Object3D;
+  private readonly ring1Group = new THREE.Group();
+  private readonly holesGroup = new THREE.Group();
   private readonly buildingsGroup = new THREE.Group();
   private readonly highlightsGroup = new THREE.Group();
   private readonly ghostGroup = new THREE.Group();
@@ -182,6 +208,7 @@ export class IslandView {
   private readonly padPositions = new Map<string, THREE.Vector3>();
   private readonly mountedBuildings = new Map<string, MountedBuilding>();
   private readonly mountedCrops = new Map<string, MountedCrop>();
+  private readonly mountedDugHoles = new Map<string, MountedDugHoleState>();
   private readonly loadingKeys = new Map<string, string>();
   private readonly loadingCropKeys = new Map<string, string>();
   private readonly placementRings = new Map<string, THREE.Mesh>();
@@ -195,6 +222,22 @@ export class IslandView {
   private readonly ghostMaterial: THREE.MeshStandardMaterial;
   private readonly fallbackCoinGeometry: THREE.CylinderGeometry;
   private readonly fallbackCoinMaterial: THREE.MeshStandardMaterial;
+  private readonly fallbackHoleGeometry: THREE.CylinderGeometry;
+  private readonly fallbackHoleMaterial: THREE.MeshStandardMaterial;
+  private readonly dirtPuffGeometry: THREE.DodecahedronGeometry;
+  private readonly dirtPuffMaterials: THREE.MeshStandardMaterial[];
+  private readonly holeDummy = new THREE.Object3D();
+
+  private dugHoleInstancedMesh: THREE.InstancedMesh;
+  private dugHoleTemplateLoaded = false;
+  private dugHoleMatricesDirty = false;
+
+  private ring1Mounted = false;
+  private ring1Loading = false;
+  private ring1SnapProgress = 1;
+  private pendingRing1Animate = false;
+  private hasSyncedOnce = false;
+  private quietSpaceOccupied = false;
 
   private coinTemplate: THREE.Object3D | null;
   private ghostPreviewMesh: THREE.Object3D | null = null;
@@ -209,6 +252,7 @@ export class IslandView {
 
   private readonly floatingPopups: FloatingPopupItem[] = [];
   private readonly coinBursts: CoinBurstItem[] = [];
+  private readonly dirtPuffs: DirtPuffItem[] = [];
   private popupSeq = 0;
   private elapsedSec = 0;
   private disposed = false;
@@ -222,12 +266,16 @@ export class IslandView {
     this.coinTemplate = options.coinTemplate ?? null;
 
     this.group.name = 'IslandViewRoot';
+    this.ring1Group.name = 'IslandRing1Root';
+    this.holesGroup.name = 'IslandDugHoles';
     this.buildingsGroup.name = 'IslandBuildings';
     this.highlightsGroup.name = 'IslandHighlights';
     this.ghostGroup.name = 'IslandGhostPreview';
     this.fxGroup.name = 'IslandEffects';
 
     this.group.add(this.islandModel);
+    this.group.add(this.ring1Group);
+    this.group.add(this.holesGroup);
     this.group.add(this.highlightsGroup);
     this.group.add(this.buildingsGroup);
     this.group.add(this.ghostGroup);
@@ -281,10 +329,37 @@ export class IslandView {
       metalness: 0.45,
     });
 
+    this.fallbackHoleGeometry = new THREE.CylinderGeometry(0.44, 0.56, 0.16, 14);
+    this.fallbackHoleGeometry.translate(0, 0.08, 0);
+    this.fallbackHoleMaterial = new THREE.MeshStandardMaterial({
+      color: '#8f5d38',
+      roughness: 0.85,
+      metalness: 0.0,
+    });
+    this.dugHoleInstancedMesh = new THREE.InstancedMesh(
+      this.fallbackHoleGeometry,
+      this.fallbackHoleMaterial,
+      MAX_DUG_HOLES,
+    );
+    this.dugHoleInstancedMesh.name = 'DugHoleInstances';
+    this.dugHoleInstancedMesh.castShadow = true;
+    this.dugHoleInstancedMesh.receiveShadow = true;
+    this.dugHoleInstancedMesh.frustumCulled = false;
+    this.dugHoleInstancedMesh.count = 0;
+    this.dugHoleInstancedMesh.visible = false;
+    this.holesGroup.add(this.dugHoleInstancedMesh);
+
+    this.dirtPuffGeometry = new THREE.DodecahedronGeometry(0.085, 0);
+    this.dirtPuffMaterials = [
+      new THREE.MeshStandardMaterial({ color: '#9d6b45', roughness: 0.88, metalness: 0.0 }),
+      new THREE.MeshStandardMaterial({ color: '#c6976c', roughness: 0.9, metalness: 0.0 }),
+      new THREE.MeshStandardMaterial({ color: '#7a4d2c', roughness: 0.86, metalness: 0.0 }),
+    ];
+
     this.selectionRing = this.createSelectionRing();
     this.highlightsGroup.add(this.selectionRing);
 
-    this.registerPlotPads();
+    this.registerPlotPadsFromRoot(this.islandModel);
 
     if (options.initialHouseModel) {
       this.mountBuildingMesh('plot_pad_0', 'starter_house', 1, options.initialHouseModel, false);
@@ -293,6 +368,7 @@ export class IslandView {
     if (!this.coinTemplate) {
       void this.preloadCoinTemplate();
     }
+    void this.preloadDugHoleTemplate();
   }
 
   getPlotPadIds(): string[] {
@@ -343,6 +419,107 @@ export class IslandView {
 
   getActivePopupCount(): number {
     return this.floatingPopups.length;
+  }
+
+  isRing1Mounted(): boolean {
+    return this.ring1Mounted;
+  }
+
+  getRing1SnapProgress(): number {
+    return this.ring1SnapProgress;
+  }
+
+  getRing1Group(): THREE.Group {
+    return this.ring1Group;
+  }
+
+  getMountedDugHoleIds(): string[] {
+    return Array.from(this.mountedDugHoles.keys());
+  }
+
+  getDugHoleInstancedMesh(): THREE.InstancedMesh {
+    return this.dugHoleInstancedMesh;
+  }
+
+  getActiveDirtPuffCount(): number {
+    return this.dirtPuffs.length;
+  }
+
+  setQuietSpaceOccupied(occupied: boolean): void {
+    this.quietSpaceOccupied = occupied;
+  }
+
+  /**
+   * Returns the Quiet Space Corner hammock `RestSocket` position in IslandView's local
+   * coordinate space (same space as BeanView inside `islandAnchor`), or null if not built.
+   */
+  getQuietSpaceRestPosition(): THREE.Vector3 | null {
+    const quietSpace = Array.from(this.mountedBuildings.values()).find(
+      (b) => b.type === 'quiet_space_corner',
+    );
+    if (!quietSpace) return null;
+
+    this.group.updateWorldMatrix(true, true);
+    const worldPos = new THREE.Vector3();
+    if (quietSpace.restSocketNode) {
+      quietSpace.restSocketNode.getWorldPosition(worldPos);
+    } else {
+      quietSpace.root.getWorldPosition(worldPos);
+      worldPos.y += 0.42;
+    }
+    return this.group.worldToLocal(worldPos);
+  }
+
+  /**
+   * Plays the dramatic Ring 1 snap-onto-island animation when "Give It Space" is unlocked!
+   */
+  triggerRingUnlockAnimation(ring: number): void {
+    if (this.disposed || ring < 1) return;
+    this.pendingRing1Animate = true;
+    if (this.ring1Mounted) {
+      this.ring1SnapProgress = 0;
+      this.ring1Group.position.y = -1.65;
+      this.ring1Group.scale.setScalar(0.84);
+      this.pendingRing1Animate = false;
+    }
+  }
+
+  /**
+   * Spawns a tactile burst of earthy dirt clods & dust puffs when digging a hole on `tileId`.
+   */
+  triggerDigEffect(tileId: string): void {
+    if (this.disposed) return;
+    const pos = this.padPositions.get(tileId) ?? new THREE.Vector3(0, 0, 0);
+    const count = 12;
+    for (let i = 0; i < count; i += 1) {
+      const mat = this.dirtPuffMaterials[i % this.dirtPuffMaterials.length];
+      if (!mat) continue;
+      const mesh = new THREE.Mesh(this.dirtPuffGeometry, mat);
+      const angle = (Math.PI * 2 * i) / count + this.elapsedSec * 0.6;
+      const spread = 0.08 + (i % 3) * 0.06;
+      mesh.position.set(
+        pos.x + Math.cos(angle) * spread,
+        pos.y + PAD_SURFACE_Y + 0.08,
+        pos.z + Math.sin(angle) * spread,
+      );
+      const baseScale = 0.72 + (i % 4) * 0.24;
+      mesh.scale.setScalar(baseScale);
+      this.fxGroup.add(mesh);
+
+      const radialSpeed = 0.85 + (i % 4) * 0.36;
+      this.dirtPuffs.push({
+        mesh,
+        velocity: new THREE.Vector3(
+          Math.cos(angle) * radialSpeed,
+          1.95 + (i % 3) * 0.62,
+          Math.sin(angle) * radialSpeed,
+        ),
+        rotVelocity: new THREE.Vector3(6 + (i % 3) * 3, 5 + (i % 4) * 2, 4 + (i % 2) * 4),
+        baseScale,
+        elapsed: 0,
+        duration: DIRT_PUFF_DURATION + (i % 3) * 0.06,
+      });
+    }
   }
 
   getRaycastTargets(): THREE.Object3D[] {
@@ -431,13 +608,31 @@ export class IslandView {
   syncFromState(state: Pick<GameState, 'island'>): void {
     if (this.disposed) return;
 
+    const prevUnlockedRing = this.unlockedRing;
+    const wasSyncedBefore = this.hasSyncedOnce;
+    this.hasSyncedOnce = true;
+
     this.tilesSnapshot = state.island.tiles;
     this.unlockedRing = state.island.unlockedRing;
     this.dugHoles = state.island.dugHoles;
 
+    if (this.unlockedRing >= 1 && !this.ring1Mounted && !this.ring1Loading) {
+      const animateSnap =
+        this.pendingRing1Animate || (wasSyncedBefore && prevUnlockedRing < 1);
+      this.pendingRing1Animate = false;
+      void this.loadRing1(animateSnap);
+    }
+
+    this.syncBuildingsFromSnapshot();
+    this.syncDugHoles();
+    this.refreshPlacementHighlights();
+    this.updateGhostPreviewTransform();
+  }
+
+  private syncBuildingsFromSnapshot(): void {
     const activeTileIds = new Set<string>();
 
-    for (const [tileId, tile] of Object.entries(state.island.tiles)) {
+    for (const [tileId, tile] of Object.entries(this.tilesSnapshot)) {
       if (!tile.building) continue;
       if (!this.padPositions.has(tileId)) continue;
       activeTileIds.add(tileId);
@@ -528,14 +723,11 @@ export class IslandView {
     }
 
     for (const tileId of Array.from(this.mountedCrops.keys())) {
-      const tile = state.island.tiles[tileId];
+      const tile = this.tilesSnapshot[tileId];
       if (!tile || tile.building !== 'garden_plot' || !tile.crop) {
         this.unmountCrop(tileId);
       }
     }
-
-    this.refreshPlacementHighlights();
-    this.updateGhostPreviewTransform();
   }
 
   /**
@@ -615,6 +807,32 @@ export class IslandView {
     if (this.disposed) return;
     const dt = Math.max(0, Math.min(dtSeconds, 0.05));
     this.elapsedSec += dt;
+
+    // Smooth snap-onto-island animation when Ring 1 unlocks via "Give It Space"
+    if (this.ring1Mounted && this.ring1SnapProgress < 1) {
+      this.ring1SnapProgress = Math.min(1, this.ring1SnapProgress + dt / RING1_SNAP_DURATION);
+      const t = this.ring1SnapProgress;
+      const easeOutBack = 1 + 1.45 * Math.pow(t - 1, 3) + 0.45 * Math.pow(t - 1, 2);
+      const clampedEase = t >= 1 ? 1 : easeOutBack;
+      this.ring1Group.position.y = THREE.MathUtils.lerp(-1.65, 0, Math.min(1.06, clampedEase));
+      this.ring1Group.scale.setScalar(THREE.MathUtils.lerp(0.84, 1, Math.min(1.03, clampedEase)));
+      if (t >= 1) {
+        this.ring1Group.position.y = 0;
+        this.ring1Group.scale.setScalar(1);
+      }
+    }
+
+    // Pop-in animation for freshly dug persistent 3D holes (single InstancedMesh draw call)
+    let anyHoleAnimating = false;
+    for (const hole of this.mountedDugHoles.values()) {
+      if (hole.popProgress < 1) {
+        hole.popProgress = Math.min(1, hole.popProgress + dt * 4.5);
+        anyHoleAnimating = true;
+      }
+    }
+    if (anyHoleAnimating || this.dugHoleMatricesDirty) {
+      this.updateDugHoleInstances();
+    }
 
     if (this.selectionRing.visible) {
       const pulse = 1 + 0.06 * Math.sin(this.elapsedSec * 4.5);
@@ -696,6 +914,13 @@ export class IslandView {
         }
       }
 
+      // Quiet Space Corner gentle hammock sway
+      if (mounted.hammockBedNode) {
+        const swayAmp = this.quietSpaceOccupied ? 0.08 : 0.032;
+        mounted.hammockBedNode.rotation.z =
+          mounted.hammockBaseRotZ + Math.sin(this.elapsedSec * 1.45) * swayAmp;
+      }
+
       // Garden Plot ripe glow / watered dew ring pulse
       if (mounted.ripeGlowRing && mounted.ripeGlowRing.visible) {
         const pulse = 1 + 0.08 * Math.sin(this.elapsedSec * 5.0);
@@ -751,6 +976,30 @@ export class IslandView {
       if (t >= 1) {
         this.fxGroup.remove(burst.mesh);
         this.coinBursts.splice(i, 1);
+      }
+    }
+
+    for (let i = this.dirtPuffs.length - 1; i >= 0; i -= 1) {
+      const puff = this.dirtPuffs[i];
+      if (!puff) continue;
+      puff.elapsed += dt;
+      const t = Math.min(1, puff.elapsed / puff.duration);
+      puff.velocity.y -= 8.8 * dt;
+      puff.mesh.position.addScaledVector(puff.velocity, dt);
+      if (puff.mesh.position.y < PAD_SURFACE_Y + 0.02) {
+        puff.mesh.position.y = PAD_SURFACE_Y + 0.02;
+        puff.velocity.y *= -0.25;
+        puff.velocity.x *= 0.75;
+        puff.velocity.z *= 0.75;
+      }
+      puff.mesh.rotation.x += puff.rotVelocity.x * dt;
+      puff.mesh.rotation.y += puff.rotVelocity.y * dt;
+      puff.mesh.rotation.z += puff.rotVelocity.z * dt;
+      const fadeScale = t < 0.25 ? 0.65 + (t / 0.25) * 0.45 : Math.max(0.01, 1.1 - ((t - 0.25) / 0.75) * 1.09);
+      puff.mesh.scale.setScalar(puff.baseScale * fadeScale);
+      if (t >= 1) {
+        this.fxGroup.remove(puff.mesh);
+        this.dirtPuffs.splice(i, 1);
       }
     }
   }
@@ -812,7 +1061,12 @@ export class IslandView {
       this.fxGroup.remove(burst.mesh);
     }
     this.coinBursts.length = 0;
+    for (const puff of this.dirtPuffs) {
+      this.fxGroup.remove(puff.mesh);
+    }
+    this.dirtPuffs.length = 0;
     this.floatingPopups.length = 0;
+    this.mountedDugHoles.clear();
 
     for (const tileId of Array.from(this.mountedCrops.keys())) {
       this.unmountCrop(tileId);
@@ -830,6 +1084,13 @@ export class IslandView {
     this.ghostMaterial.dispose();
     this.fallbackCoinGeometry.dispose();
     this.fallbackCoinMaterial.dispose();
+    this.fallbackHoleGeometry.dispose();
+    this.fallbackHoleMaterial.dispose();
+    this.dirtPuffGeometry.dispose();
+    for (const mat of this.dirtPuffMaterials) {
+      mat.dispose();
+    }
+    this.dirtPuffMaterials.length = 0;
 
     this.selectionRing.geometry.dispose();
     if (Array.isArray(this.selectionRing.material)) {
@@ -858,9 +1119,10 @@ export class IslandView {
     return ring;
   }
 
-  private registerPlotPads(): void {
-    this.islandModel.updateMatrixWorld(true);
-    this.islandModel.traverse((child) => {
+  private registerPlotPadsFromRoot(rootObject: THREE.Object3D): void {
+    this.group.updateMatrixWorld(true);
+    rootObject.updateMatrixWorld(true);
+    rootObject.traverse((child) => {
       if (!CANONICAL_PLOT_PAD_RE.test(child.name)) return;
       if (this.padNodes.has(child.name)) return;
 
@@ -883,6 +1145,139 @@ export class IslandView {
       this.highlightsGroup.add(placementRing);
       this.placementRings.set(child.name, placementRing);
     });
+  }
+
+  private async loadRing1(animateSnap: boolean): Promise<void> {
+    if (this.disposed || this.ring1Mounted || this.ring1Loading) return;
+    this.ring1Loading = true;
+    try {
+      const model = await this.assetLoader.loadModel(RING1_MODEL_PATH, {
+        castShadow: true,
+        receiveShadow: true,
+      });
+      if (this.disposed) return;
+
+      this.ring1Mounted = true;
+      this.ring1Loading = false;
+
+      // Measure pads at final resting position (y = 0, scale = 1) before starting snap-in animation
+      this.ring1Group.position.set(0, 0, 0);
+      this.ring1Group.scale.setScalar(1);
+      this.ring1Group.add(model);
+      this.registerPlotPadsFromRoot(model);
+
+      if (animateSnap) {
+        this.ring1SnapProgress = 0;
+        this.ring1Group.position.y = -1.65;
+        this.ring1Group.scale.setScalar(0.84);
+      } else {
+        this.ring1SnapProgress = 1;
+      }
+
+      // Mount any Ring 1 buildings (such as Quiet Space Corner on plot_pad_7) & holes now that pads exist!
+      this.syncBuildingsFromSnapshot();
+      this.syncDugHoles();
+      this.refreshPlacementHighlights();
+      this.updateGhostPreviewTransform();
+    } catch {
+      this.ring1Loading = false;
+    }
+  }
+
+  private syncDugHoles(): void {
+    const activeSet = new Set<string>();
+    let changed = false;
+
+    for (const tileId of this.dugHoles) {
+      if (!this.padPositions.has(tileId)) continue;
+      activeSet.add(tileId);
+      if (!this.mountedDugHoles.has(tileId)) {
+        const seedHash = tileId.split('').reduce((acc, ch) => acc * 31 + ch.charCodeAt(0), 7);
+        this.mountedDugHoles.set(tileId, {
+          popProgress: 0,
+          rotationY: ((seedHash % 360) * Math.PI) / 180,
+        });
+        changed = true;
+      }
+    }
+
+    for (const tileId of Array.from(this.mountedDugHoles.keys())) {
+      if (!activeSet.has(tileId)) {
+        this.mountedDugHoles.delete(tileId);
+        changed = true;
+      }
+    }
+
+    if (changed || this.dugHoleMatricesDirty) {
+      this.updateDugHoleInstances();
+    }
+  }
+
+  private updateDugHoleInstances(): void {
+    this.dugHoleMatricesDirty = false;
+    let index = 0;
+
+    for (const [tileId, state] of this.mountedDugHoles.entries()) {
+      if (index >= MAX_DUG_HOLES) break;
+      const pos = this.padPositions.get(tileId);
+      if (!pos) continue;
+
+      const t = state.popProgress;
+      const scale =
+        t < 1
+          ? THREE.MathUtils.lerp(0.15, 1, t) * (1 + Math.sin(t * Math.PI) * 0.18)
+          : 1;
+
+      this.holeDummy.position.set(pos.x, PAD_SURFACE_Y, pos.z);
+      this.holeDummy.rotation.set(0, state.rotationY, 0);
+      this.holeDummy.scale.set(scale, scale, scale);
+      this.holeDummy.updateMatrix();
+      this.dugHoleInstancedMesh.setMatrixAt(index, this.holeDummy.matrix);
+      index += 1;
+    }
+
+    this.dugHoleInstancedMesh.count = index;
+    this.dugHoleInstancedMesh.visible = index > 0;
+    this.dugHoleInstancedMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private async preloadDugHoleTemplate(): Promise<void> {
+    if (this.dugHoleTemplateLoaded) return;
+    try {
+      const holeModel = await this.assetLoader.loadModel(DUG_HOLE_MODEL_PATH, {
+        castShadow: true,
+        receiveShadow: true,
+      });
+      if (this.disposed) return;
+
+      let sourceMesh: THREE.Mesh | null = null;
+      holeModel.traverse((obj) => {
+        if (!sourceMesh && obj instanceof THREE.Mesh && obj.geometry) {
+          sourceMesh = obj;
+        }
+      });
+      if (!sourceMesh) return;
+
+      const meshObj = sourceMesh as THREE.Mesh;
+      const upgraded = new THREE.InstancedMesh(
+        meshObj.geometry,
+        meshObj.material,
+        MAX_DUG_HOLES,
+      );
+      upgraded.name = 'DugHoleInstances';
+      upgraded.castShadow = true;
+      upgraded.receiveShadow = true;
+      upgraded.frustumCulled = false;
+
+      this.holesGroup.remove(this.dugHoleInstancedMesh);
+      this.dugHoleInstancedMesh = upgraded;
+      this.holesGroup.add(upgraded);
+      this.dugHoleTemplateLoaded = true;
+      this.dugHoleMatricesDirty = true;
+      this.updateDugHoleInstances();
+    } catch {
+      // Fallback soil mound instanced mesh stays active cleanly.
+    }
   }
 
   private isTileValidForPlacement(tileId: string): boolean {
@@ -967,6 +1362,10 @@ export class IslandView {
       type === 'apple_tree' ? model.getObjectByName('CanopyApples') ?? null : null;
     const loomShuttleNode =
       type === 'feather_loom' ? model.getObjectByName('LoomShuttle') ?? null : null;
+    const hammockBedNode =
+      type === 'quiet_space_corner' ? model.getObjectByName('HammockBed') ?? null : null;
+    const restSocketNode =
+      type === 'quiet_space_corner' ? model.getObjectByName('RestSocket') ?? null : null;
 
     if (canopyApplesNode) {
       canopyApplesNode.visible = applesReady;
@@ -1024,6 +1423,9 @@ export class IslandView {
       loomShuttleNode,
       loomShuttleBaseX: loomShuttleNode ? loomShuttleNode.position.x : 0,
       loomWeaveRemaining: 0,
+      hammockBedNode,
+      hammockBaseRotZ: hammockBedNode ? hammockBedNode.rotation.z : 0,
+      restSocketNode,
     });
   }
 

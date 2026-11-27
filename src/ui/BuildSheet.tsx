@@ -18,6 +18,7 @@ export interface BuildSheetProps {
   onBuildOnSelectedPad: (buildingType: BuildingType, tileId: string) => void;
   onCancelPlacement: () => void;
   onUpgradeHouse: () => void;
+  onGiveItSpace?: (tileId?: string) => void;
   onClose?: () => void;
 }
 
@@ -85,6 +86,7 @@ export function BuildSheet({
   onBuildOnSelectedPad,
   onCancelPlacement,
   onUpgradeHouse,
+  onGiveItSpace,
   onClose,
 }: BuildSheetProps) {
   const emptyTiles = getEmptyBuildTileIds(state);
@@ -135,6 +137,10 @@ export function BuildSheet({
   }
 
   const handleBuildingAction = (def: BuildingDefinition) => {
+    if (def.type === 'quiet_space_corner' && onGiveItSpace && !selectedIsValidEmpty) {
+      onGiveItSpace();
+      return;
+    }
     if (selectedIsValidEmpty && selectedPad) {
       onBuildOnSelectedPad(def.type, selectedPad);
     } else {
@@ -151,7 +157,9 @@ export function BuildSheet({
           <span className="build-sheet-sub">
             {selectedIsValidEmpty && selectedPad
               ? `Building on ${formatPadShort(selectedPad)}`
-              : `${emptyTiles.length} open Ring ${state.island.unlockedRing} plots`}
+              : `${emptyTiles.length} open Ring ${
+                  state.island.unlockedRing === 0 ? '0' : `0–${state.island.unlockedRing}`
+                } plots`}
           </span>
         </div>
 
@@ -197,15 +205,26 @@ export function BuildSheet({
           const isMaxed = builtCount >= def.maxCount;
           const ringLocked = def.requiredRing > state.island.unlockedRing;
           const affordable = canAfford(state, def.costJellyCoins, def.costBeanBucks);
+          const isGiveItSpace = def.type === 'quiet_space_corner';
+          const needsOpenPad = !isGiveItSpace || !onGiveItSpace;
           const canPlaceNow =
-            def.buildable && !ringLocked && !isMaxed && affordable && emptyTiles.length > 0;
+            def.buildable &&
+            !ringLocked &&
+            !isMaxed &&
+            affordable &&
+            (!needsOpenPad || emptyTiles.length > 0);
 
-          let actionLabel = selectedIsValidEmpty && selectedPad ? `Build (${formatPadShort(selectedPad)})` : 'Place';
+          let actionLabel =
+            selectedIsValidEmpty && selectedPad
+              ? `Build (${formatPadShort(selectedPad)})`
+              : isGiveItSpace && onGiveItSpace
+                ? 'Give Space'
+                : 'Place';
           if (isMaxed) {
             actionLabel = 'Built ✓';
           } else if (!def.buildable || ringLocked) {
             actionLabel = def.unlockHint ?? `Ring ${def.requiredRing}`;
-          } else if (emptyTiles.length === 0) {
+          } else if (needsOpenPad && emptyTiles.length === 0) {
             actionLabel = 'Island Full';
           } else if (!affordable) {
             actionLabel = def.costBeanBucks > state.currencies.beanBucks ? 'Need BB' : 'Need JC';
@@ -248,7 +267,7 @@ export function BuildSheet({
                 type="button"
                 className={`build-action-btn${isMaxed ? ' build-action-btn--done' : ''}${
                   !def.buildable || ringLocked ? ' build-action-btn--locked' : ''
-                }`}
+                }${isGiveItSpace && canPlaceNow ? ' build-action-btn--space' : ''}`}
                 disabled={!canPlaceNow}
                 onClick={() => handleBuildingAction(def)}
                 aria-label={`${actionLabel} ${def.name}`}

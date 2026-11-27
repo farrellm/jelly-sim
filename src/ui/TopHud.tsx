@@ -1,4 +1,5 @@
 import { LOW_NEED_THRESHOLD, xpForLevel } from '../sim/constants';
+import { isBeanAngry } from '../sim/needs';
 import type { JellyBeanEntity, LifeStage, WeatherType } from '../sim/types';
 import { getWeatherEffects } from '../sim/weather';
 import { resolveAssetUrl } from '../utils/assets';
@@ -11,10 +12,12 @@ export interface TopHudProps {
   weather?: WeatherType;
   forecast?: WeatherType;
   feathers?: number;
+  unlockedRing?: number;
   onResetView: () => void;
   soundEnabled?: boolean;
   onToggleSound?: () => void;
   onWeatherTap?: () => void;
+  onAngerTap?: () => void;
 }
 
 const WEATHER_BADGE_ICONS: Record<WeatherType, string> = {
@@ -52,15 +55,25 @@ export function TopHud({
   weather,
   forecast,
   feathers = 0,
+  unlockedRing = 0,
   onResetView,
   soundEnabled = true,
   onToggleSound,
   onWeatherTap,
+  onAngerTap,
 }: TopHudProps) {
   const xpTarget = xpForLevel(bean.level);
   const xpPercent = Math.min(100, Math.max(0, Math.round((bean.xp / xpTarget) * 100)));
   const weatherInfo = weather ? getWeatherEffects(weather) : null;
   const forecastInfo = forecast ? getWeatherEffects(forecast) : null;
+  const angryNow = isBeanAngry(bean);
+  const roundedAnger = Math.round(bean.anger);
+  const showStatusRow =
+    Boolean(weather && weatherInfo) ||
+    roundedAnger > 0 ||
+    bean.blanketRemainingSec > 0 ||
+    bean.isInQuietSpace ||
+    unlockedRing >= 1;
 
   const gauges: NeedGaugeItem[] = [
     { key: 'hunger', label: 'Hunger', shortLabel: 'Food', icon: '🍎', value: bean.needs.hunger },
@@ -185,30 +198,60 @@ export function TopHud({
         })}
       </div>
 
-      {weather && weatherInfo && (
+      {showStatusRow && (
         <div className="weather-strip-row">
-          <button
-            type="button"
-            className={`hud-pill weather-status-pill weather-status-pill--${weather}`}
-            onClick={onWeatherTap}
-            aria-label={`Current weather: ${weatherInfo.label}${
-              forecastInfo ? `. Forecast: ${forecastInfo.label}` : ''
-            }`}
-          >
-            <span aria-hidden="true">{WEATHER_BADGE_ICONS[weather]}</span>
-            <strong>{weatherInfo.label}</strong>
-            {weather === 'cozy_rain' && <span className="weather-pill-tag">2x Crops</span>}
-            {weather === 'chilly_wind' && (
-              <span className="weather-pill-tag weather-pill-tag--cold">
-                🪶 {feathers}/5
-              </span>
-            )}
-            {forecast && forecastInfo && (
-              <span className="weather-pill-forecast">
-                Next: {WEATHER_BADGE_ICONS[forecast]} {forecastInfo.label}
-              </span>
-            )}
-          </button>
+          {weather && weatherInfo && (
+            <button
+              type="button"
+              className={`hud-pill weather-status-pill weather-status-pill--${weather}`}
+              onClick={onWeatherTap}
+              aria-label={`Current weather: ${weatherInfo.label}${
+                forecastInfo ? `. Forecast: ${forecastInfo.label}` : ''
+              }`}
+            >
+              <span aria-hidden="true">{WEATHER_BADGE_ICONS[weather]}</span>
+              <strong>{weatherInfo.label}</strong>
+              {weather === 'cozy_rain' && <span className="weather-pill-tag">2x Crops</span>}
+              {weather === 'chilly_wind' && (
+                <span className="weather-pill-tag weather-pill-tag--cold">
+                  🪶 {feathers}/5
+                </span>
+              )}
+              {forecast && forecastInfo && (
+                <span className="weather-pill-forecast">
+                  Next: {WEATHER_BADGE_ICONS[forecast]} {forecastInfo.label}
+                </span>
+              )}
+            </button>
+          )}
+          {roundedAnger > 0 && (
+            <button
+              type="button"
+              className={`hud-pill anger-status-pill${angryNow ? ' anger-status-pill--angry' : ''}`}
+              onClick={onAngerTap}
+              aria-label={
+                angryNow
+                  ? `Angry! Anger at ${roundedAnger}%`
+                  : `Anger level: ${roundedAnger}%`
+              }
+            >
+              <span aria-hidden="true">{angryNow ? '💢' : '😤'}</span>
+              <span>{angryNow ? `Angry ${roundedAnger}%` : `Anger ${roundedAnger}%`}</span>
+            </button>
+          )}
+          {bean.isInQuietSpace && (
+            <span className="hud-pill quiet-space-pill" aria-label="Relaxing in Quiet Space hammock">
+              <img
+                src={resolveAssetUrl('assets/icons/quiet_space_corner.png')}
+                alt=""
+                aria-hidden="true"
+                className="cost-mini-icon"
+                width={16}
+                height={16}
+              />
+              <span>Hammock</span>
+            </span>
+          )}
           {bean.blanketRemainingSec > 0 && (
             <span
               className="hud-pill blanket-active-pill"

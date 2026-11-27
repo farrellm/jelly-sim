@@ -2680,3 +2680,105 @@ textarea {
   color: var(--ink-primary);
   text-align: center;
 }
+
+/* PR-15 Anger Status, Dig Holes & Give It Space Styles */
+.anger-status-pill {
+  min-height: 30px;
+  padding: 3px 10px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  gap: 4px;
+  border-color: #ff9eb5;
+  background: rgba(255, 240, 245, 0.94);
+  color: #a61e4d;
+  cursor: pointer;
+}
+
+.anger-status-pill--angry {
+  border-color: #ff3b6b;
+  background: linear-gradient(180deg, #ffe3ec 0%, #ffc4d6 100%);
+  color: #8f103b;
+  box-shadow: 0 0 0 2px rgba(255, 59, 107, 0.22), var(--shadow-soft);
+  animation: gentle-pulse 1.2s ease-in-out infinite;
+}
+
+.quiet-space-pill {
+  min-height: 30px;
+  padding: 3px 10px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  gap: 4px;
+  border-color: #7ee3a8;
+  background: rgba(235, 255, 243, 0.94);
+  color: #166b3c;
+}
+
+.anger-banner-wrap {
+  position: relative;
+  z-index: 11;
+  display: flex;
+  justify-content: center;
+  padding: 4px 12px 0;
+  pointer-events: none;
+}
+
+.anger-banner-card {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(100%, 440px);
+  padding: 8px 11px;
+  border-radius: 18px;
+  border: 2px solid #ff7096;
+  background: linear-gradient(180deg, rgba(255, 244, 247, 0.96) 0%, rgba(255, 224, 234, 0.96) 100%);
+  box-shadow: 0 10px 24px rgba(224, 58, 104, 0.22);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  backdrop-filter: blur(10px);
+  transition: transform 110ms ease;
+}
+
+.anger-banner-card:active {
+  transform: scale(0.98);
+}
+
+.anger-banner-card--ready {
+  border-color: #44c77b;
+  background: linear-gradient(180deg, rgba(242, 255, 247, 0.96) 0%, rgba(215, 250, 229, 0.96) 100%);
+  box-shadow: 0 10px 24px rgba(45, 168, 98, 0.22);
+}
+
+.anger-banner-cta {
+  flex-shrink: 0;
+  padding: 6px 11px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #ff5e8a 0%, #e03165 100%);
+  color: #ffffff;
+  font-size: 0.74rem;
+  font-weight: 900;
+}
+
+.anger-banner-card--ready .anger-banner-cta {
+  background: linear-gradient(180deg, #4ad687 0%, #24a85e 100%);
+}
+
+.floating-popup--anger {
+  background: linear-gradient(180deg, #ffe3ec 0%, #ffc2d4 100%);
+  border-color: #ff5e8a;
+  color: #8f103b;
+}
+
+.tile-cta-btn--earth {
+  background: linear-gradient(180deg, #c99262 0%, #9d683b 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 10px rgba(130, 82, 42, 0.28);
+}
+
+.build-action-btn--space {
+  background: linear-gradient(180deg, #4ad687 0%, #24a85e 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(36, 168, 94, 0.28);
+}

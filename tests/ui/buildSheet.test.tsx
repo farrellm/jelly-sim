@@ -115,4 +115,52 @@ describe('PR-09 Dual Economy HUD & BuildSheet Catalog UI', () => {
     expect(withToiletHtml).toContain('>Toilet<');
     expect(withToiletHtml).toContain('+5 JC');
   });
+
+  it('enables Quiet Space Corner (14 BB) in BuildSheet and displays Anger & Hammock badges in TopHud (PR-15)', () => {
+    const funded = {
+      ...createInitialState({ onboarded: true }),
+      currencies: { jellyCoins: 100, beanBucks: 14, bonusBeans: 0 },
+    };
+
+    const html = renderToStaticMarkup(
+      createElement(BuildSheet, {
+        state: funded,
+        selectedPad: null,
+        placementBuilding: null,
+        onStartPlacement: () => {},
+        onBuildOnSelectedPad: () => {},
+        onCancelPlacement: () => {},
+        onUpgradeHouse: () => {},
+        onGiveItSpace: () => {},
+      }),
+    );
+
+    expect(html).toContain('assets/icons/quiet_space_corner.png');
+    expect(html).toContain('Give Space');
+    expect(html).toContain('14 BB');
+
+    const angryBean = { ...getActiveBean(funded), anger: 68 };
+    const angryHudHtml = renderToStaticMarkup(
+      createElement(TopHud, {
+        bean: angryBean,
+        jellyCoins: 100,
+        beanBucks: 6,
+        onResetView: () => {},
+      }),
+    );
+    expect(angryHudHtml).toContain('Angry 68%');
+
+    const hammockBean = { ...getActiveBean(funded), anger: 0, isInQuietSpace: true };
+    const hammockHudHtml = renderToStaticMarkup(
+      createElement(TopHud, {
+        bean: hammockBean,
+        jellyCoins: 100,
+        beanBucks: 0,
+        unlockedRing: 1,
+        onResetView: () => {},
+      }),
+    );
+    expect(hammockHudHtml).toContain('Hammock');
+    expect(hammockHudHtml).toContain('assets/icons/quiet_space_corner.png');
+  });
 });

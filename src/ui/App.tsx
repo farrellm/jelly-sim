@@ -12,7 +12,7 @@ import type { ProjectedBubblePosition } from '../render/BeanView';
 import type { ProjectedFloatingPopup } from '../render/IslandView';
 import type { ProjectedNpcIndicator } from '../render/NpcView';
 import type { SceneManager } from '../render/SceneManager';
-import { LOW_NEED_THRESHOLD } from '../sim/constants';
+import { ANGER_CONFIG, LOW_NEED_THRESHOLD } from '../sim/constants';
 import { getActiveBean } from '../sim/engine';
 import {
   FARM_CONFIG,
@@ -21,7 +21,12 @@ import {
   isAppleTreeReady,
   isCropReadyToHarvest,
 } from '../sim/farm';
-import { getBeanSpeechCue } from '../sim/needs';
+import {
+  getBeanSpeechCue,
+  getDiggableTileIds,
+  hasQuietSpaceCorner,
+  isBeanAngry,
+} from '../sim/needs';
 import {
   getActiveMainQuestView,
   getActiveRadiantTaskView,
@@ -73,6 +78,7 @@ function formatPadLabel(padName: string, building: BuildingType | null): string 
   if (building === 'garden_plot') return 'Garden Plot';
   if (building === 'apple_tree') return 'Apple Tree';
   if (building === 'feather_loom') return 'Feather Loom';
+  if (building === 'quiet_space_corner') return 'Quiet Space Corner';
   const match = /^plot_pad_(\d+)$/.exec(padName);
   return match ? `Plot Pad ${match[1]}` : padName;
 }
@@ -439,6 +445,98 @@ export function App() {
             showToast(`New Bonus Task: ${event.title}`);
             audio.playSfx('tap');
             break;
+          case 'HOLE_DUG': {
+            sceneManagerRef.current?.triggerDigHole(event.tileId);
+            audio.playSfx('dig');
+            if (event.lootType === 'coins' && event.coinsFound > 0) {
+              sceneManagerRef.current?.spawnTilePopup(
+                event.tileId,
+                `+${event.coinsFound} JC`,
+                'coin',
+              );
+              audio.playSfx('coin');
+              showReaction('Ooh! Buried coins!', 'happy', 2100);
+              showToast(
+                `*Thwack!* Dug a hole & found +${event.coinsFound} JC!${
+                  event.angerReduced > 0 ? ` (-${event.angerReduced} Anger)` : ''
+                }`,
+              );
+            } else if (event.lootType === 'candy_shard') {
+              sceneManagerRef.current?.spawnTilePopup(
+                event.tileId,
+                '✨ Candy Shard!',
+                'buck',
+              );
+              sceneManagerRef.current?.triggerTileSparkle(event.tileId, '#ff85b3', 12);
+              audio.playSfx('coin');
+              showReaction('Sparkly Candy Shard!', 'levelup', 2300);
+              showToast(
+                `Unearthed a Candy Shard! +${event.xpGained} XP • +${event.coinsFound} JC`,
+                'levelup',
+                2400,
+              );
+            } else {
+              if (event.angerReduced > 0) {
+                sceneManagerRef.current?.spawnTilePopup(
+                  event.tileId,
+                  `-${event.angerReduced} Anger`,
+                  'anger',
+                );
+              }
+              showReaction(
+                event.remainingAnger >= 50
+                  ? 'Still grumpy... dig more!'
+                  : 'Huff... felt kinda good!',
+                'happy',
+                1900,
+              );
+              showToast(
+                event.angerReduced > 0
+                  ? `*Thwack!* Dug a hole! (-${event.angerReduced} Anger • +${event.xpGained} XP)`
+                  : `*Thwack!* Dug a hole! (+${event.xpGained} XP)`,
+              );
+            }
+            break;
+          }
+          case 'HOLE_REFILLED':
+            sceneManagerRef.current?.triggerTileSparkle(event.tileId, '#9fe0b4', 8);
+            audio.playSfx('tap');
+            showToast('Refilled hole — plot ready for building!');
+            break;
+          case 'SPACE_GIVEN':
+            sceneManagerRef.current?.triggerRingUnlock(event.newRing);
+            sceneManagerRef.current?.triggerHappyBounce();
+            if (event.quietSpaceTileId) {
+              sceneManagerRef.current?.spawnTilePopup(
+                event.quietSpaceTileId,
+                `Ring ${event.newRing} Unlocked!`,
+                'buck',
+              );
+            }
+            showReaction('Ahhh... so much space!!', 'levelup', 2800);
+            showToast(
+              `Ring ${event.newRing} Unlocked! Anger cleared & +${event.moodFloorBonus}% Mood floor!`,
+              'levelup',
+              3000,
+            );
+            audio.playSfx('level_up');
+            audio.playVoiceBark('level_up');
+            break;
+          case 'QUIET_SPACE_CHANGED':
+            if (event.inQuietSpace) {
+              showReaction('Aaaah... hammock bliss~', 'sleep', 2200);
+              showToast(
+                event.angerReduced > 0
+                  ? `Chilling in Quiet Space! (-${event.angerReduced} Anger)`
+                  : 'Relaxing in the Quiet Space Hammock!',
+              );
+              audio.playSfx('warm');
+            } else {
+              sceneManagerRef.current?.triggerHappyBounce();
+              showReaction('Feeling refreshed!', 'happy', 1800);
+              audio.playSfx('wake');
+            }
+            break;
           case 'LEVEL_UP':
             sceneManagerRef.current?.triggerHappyBounce();
             showReaction(`Level ${event.newLevel}! Yay!`, 'levelup', 2800);
@@ -648,7 +746,8 @@ export function App() {
 
       if (pad) {
         const prevSelected = selectedPadRef.current;
-        const tile = store.getState().island.tiles[pad];
+        const currentState = store.getState();
+        const tile = currentState.island.tiles[pad];
         // Quick second tap on a Hamburger Stand with ready coins collects immediately!
         if (
           prevSelected === pad &&
@@ -670,6 +769,22 @@ export function App() {
         // Quick second tap on a ripe Apple Tree picks 3 apples immediately!
         if (prevSelected === pad && tile && isAppleTreeReady(tile)) {
           store.dispatch({ type: 'HARVEST_APPLE_TREE', tileId: pad });
+          return;
+        }
+        // Quick second tap on Quiet Space Corner hops in/out of the hammock!
+        if (prevSelected === pad && tile?.building === 'quiet_space_corner') {
+          store.dispatch({ type: 'USE_QUIET_SPACE' });
+          return;
+        }
+        // Quick second tap on an open dirt pad digs a tactile 3D hole!
+        if (
+          prevSelected === pad &&
+          tile &&
+          tile.building === null &&
+          tile.ring <= currentState.island.unlockedRing &&
+          !currentState.island.dugHoles.includes(pad)
+        ) {
+          store.dispatch({ type: 'DIG_HOLE', tileId: pad });
           return;
         }
         audioEngineRef.current?.playSfx('tap');
@@ -708,6 +823,56 @@ export function App() {
   const handleUpgradeHouse = useCallback(() => {
     store.dispatch({ type: 'UPGRADE_HOUSE' });
   }, [store]);
+
+  const handleDigHole = useCallback(
+    (tileId: string) => {
+      store.dispatch({ type: 'DIG_HOLE', tileId });
+    },
+    [store],
+  );
+
+  const handleRefillHole = useCallback(
+    (tileId: string) => {
+      store.dispatch({ type: 'REFILL_HOLE', tileId });
+    },
+    [store],
+  );
+
+  const handleGiveItSpace = useCallback(
+    (tileId?: string) => {
+      const res = store.dispatch({ type: 'GIVE_IT_SPACE', tileId });
+      if (res.events.some((e) => e.type === 'SPACE_GIVEN')) {
+        setPlacementBuilding(null);
+        setActiveTab('care');
+      }
+    },
+    [store],
+  );
+
+  const handleToggleQuietSpace = useCallback(() => {
+    store.dispatch({ type: 'USE_QUIET_SPACE' });
+  }, [store]);
+
+  const handleQuickAngerAction = useCallback(() => {
+    const current = store.getState();
+    if (hasQuietSpaceCorner(current)) {
+      store.dispatch({ type: 'USE_QUIET_SPACE', relaxing: true });
+      return;
+    }
+    if (current.currencies.beanBucks >= ANGER_CONFIG.giveItSpaceCostBB) {
+      handleGiveItSpace();
+      return;
+    }
+    const diggable = getDiggableTileIds(current);
+    if (diggable.length > 0 && diggable[0]) {
+      setSelectedPad(diggable[0]);
+      sceneManagerRef.current?.setSelectedPad(diggable[0]);
+      store.dispatch({ type: 'DIG_HOLE', tileId: diggable[0] });
+    } else {
+      audioEngineRef.current?.playSfx('error');
+      showToast('No open dirt plots left — refill a hole or earn 14 BB to Give It Space!');
+    }
+  }, [store, handleGiveItSpace, showToast]);
 
   const handleCompleteOnboarding = useCallback(
     (beanName: string, parentTitle: string) => {
@@ -882,7 +1047,11 @@ export function App() {
   }, [store, handleOpenFeatherKnit, handleSelectTab]);
 
   const needSpeechCue = state.onboarded
-    ? getBeanSpeechCue(activeBean, state.parentTitle, state.mode)
+    ? getBeanSpeechCue(activeBean, state.parentTitle, state.mode, {
+        unlockedRing: state.island.unlockedRing,
+        beanBucks: state.currencies.beanBucks,
+        holesDug: state.quests.counters.holesDug,
+      })
     : null;
 
   // Sync passive Jelly Bean vocal barks to urgent speech bubbles ("Hungry!", "Cold!", "Sleep, sleep!")
@@ -933,10 +1102,28 @@ export function App() {
     activeTab !== 'farm' &&
     !placementBuilding;
   const isBeanCold = activeBean.needs.warmth < LOW_NEED_THRESHOLD;
+  const isBeanCurrentlyAngry = isBeanAngry(activeBean);
+  const hasQuietSpace = hasQuietSpaceCorner(state);
+  const canGiveSpaceNow =
+    !hasQuietSpace &&
+    state.island.unlockedRing === 0 &&
+    state.currencies.beanBucks >= ANGER_CONFIG.giveItSpaceCostBB;
+  const missingSpaceBucks = Math.max(
+    0,
+    ANGER_CONFIG.giveItSpaceCostBB - state.currencies.beanBucks,
+  );
+  const showAngerBanner =
+    state.onboarded &&
+    !state.quests.drBubblegumAtDoor &&
+    !offlineSummary &&
+    (isBeanCurrentlyAngry || (activeBean.anger >= 30 && canGiveSpaceNow));
   const showChillyBanner =
     state.onboarded &&
     !state.quests.drBubblegumAtDoor &&
+    !showAngerBanner &&
     (state.weather.current === 'chilly_wind' || isBeanCold);
+  const selectedTileIsHole =
+    selectedTile !== null && state.island.dugHoles.includes(selectedTile.id);
 
   const farmSheetNode = (
     <GardenSheet
@@ -965,6 +1152,7 @@ export function App() {
       onBuildOnSelectedPad={handleBuildOnSelectedPad}
       onCancelPlacement={handleCancelPlacement}
       onUpgradeHouse={handleUpgradeHouse}
+      onGiveItSpace={handleGiveItSpace}
       onClose={() => handleSelectTab('care')}
     />
   );
@@ -1019,10 +1207,12 @@ export function App() {
           weather={state.weather.current}
           forecast={state.weather.forecast}
           feathers={state.inventory.feathers}
+          unlockedRing={state.island.unlockedRing}
           soundEnabled={state.settings.soundEnabled}
           onToggleSound={handleToggleSound}
           onResetView={handleResetView}
           onWeatherTap={handleWeatherTap}
+          onAngerTap={handleQuickAngerAction}
         />
       )}
 
@@ -1083,6 +1273,55 @@ export function App() {
             <span className="quest-tracker-title">{trackerQuest.title}</span>
             <span className="quest-tracker-count">
               {trackerQuest.progress.current}/{trackerQuest.progress.target}
+            </span>
+          </button>
+        </div>
+      )}
+
+      {showAngerBanner && (
+        <div className="anger-banner-wrap">
+          <button
+            type="button"
+            className={`anger-banner-card${canGiveSpaceNow ? ' anger-banner-card--ready' : ''}`}
+            onClick={handleQuickAngerAction}
+            aria-label={
+              hasQuietSpace
+                ? `Calm ${activeBean.name} in the Quiet Space Hammock`
+                : canGiveSpaceNow
+                  ? `Give ${activeBean.name} Space for ${ANGER_CONFIG.giveItSpaceCostBB} Bean Bucks`
+                  : `Dig a hole to calm ${activeBean.name}`
+            }
+          >
+            <img
+              src={resolveAssetUrl(
+                hasQuietSpace || canGiveSpaceNow
+                  ? 'assets/icons/quiet_space_corner.png'
+                  : 'assets/icons/dug_hole.png',
+              )}
+              alt=""
+              aria-hidden="true"
+              className="chilly-banner-icon"
+              width={32}
+              height={32}
+            />
+            <div className="chilly-banner-copy">
+              <strong>
+                {hasQuietSpace
+                  ? `${activeBean.name} is steaming! Try the Hammock!`
+                  : canGiveSpaceNow
+                    ? `Ready to Give ${activeBean.name} Space!`
+                    : `${activeBean.name} is angry at you! (${Math.round(activeBean.anger)}%)`}
+              </strong>
+              <span>
+                {hasQuietSpace
+                  ? 'Tap to lounge in the Quiet Space Corner and cool down.'
+                  : canGiveSpaceNow
+                    ? `Spend ${ANGER_CONFIG.giveItSpaceCostBB} BB to unlock Ring 1 & clear Anger to 0!`
+                    : `Need ${missingSpaceBucks} more BB to Give It Space — or dig a hole!`}
+              </span>
+            </div>
+            <span className="anger-banner-cta">
+              {hasQuietSpace ? 'Relax' : canGiveSpaceNow ? '14 BB' : 'Dig!'}
             </span>
           </button>
         </div>
@@ -1232,9 +1471,31 @@ export function App() {
                     height={34}
                   />
                 )}
+                {selectedTile.building === 'quiet_space_corner' && (
+                  <img
+                    src={resolveAssetUrl('assets/icons/quiet_space_corner.png')}
+                    alt=""
+                    aria-hidden="true"
+                    className="tile-action-icon"
+                    width={34}
+                    height={34}
+                  />
+                )}
+                {selectedTile.building === null && selectedTileIsHole && (
+                  <img
+                    src={resolveAssetUrl('assets/icons/dug_hole.png')}
+                    alt=""
+                    aria-hidden="true"
+                    className="tile-action-icon"
+                    width={34}
+                    height={34}
+                  />
+                )}
                 <div>
                   <strong className="tile-action-title">
-                    {formatPadLabel(selectedTile.id, selectedTile.building)}
+                    {selectedTileIsHole
+                      ? `Dug Hole (${formatPadLabel(selectedTile.id, null)})`
+                      : formatPadLabel(selectedTile.id, selectedTile.building)}
                   </strong>
                   <div className="tile-action-sub">
                     {selectedTile.building === 'hamburger_stand' &&
@@ -1256,7 +1517,12 @@ export function App() {
                         : `Regrowing Apples (${Math.ceil(selectedTile.appleRegrowSec ?? 0)}s left)`)}
                     {selectedTile.building === 'feather_loom' &&
                       `Feathers ${state.inventory.feathers}/${FARM_CONFIG.feathersPerBlanket} • +15 XP & +10 JC bonus`}
-                    {selectedTile.building === null && 'Open Ring 0 build plot'}
+                    {selectedTile.building === 'quiet_space_corner' &&
+                      'Hammock sanctuary • +20% permanent Mood floor'}
+                    {selectedTile.building === null &&
+                      (selectedTileIsHole
+                        ? 'A freshly dug hole — refill anytime to build here.'
+                        : `Open Ring ${selectedTile.ring} dirt plot — tap to Dig or Build!`)}
                   </div>
                 </div>
               </div>
@@ -1430,14 +1696,53 @@ export function App() {
                 </button>
               )}
 
-              {selectedTile.building === null && (
+              {selectedTile.building === 'quiet_space_corner' && (
                 <button
                   type="button"
                   className="tile-cta-btn tile-cta-btn--mint"
-                  onClick={() => handleSelectTab('build')}
+                  onClick={handleToggleQuietSpace}
                 >
-                  <span>Build on {formatPadLabel(selectedTile.id, null)}</span>
+                  <span>
+                    {activeBean.isInQuietSpace ? '✨ Hop Out of Hammock' : '🌴 Chill in Hammock'}
+                  </span>
                 </button>
+              )}
+
+              {selectedTile.building === null && selectedTileIsHole && (
+                <button
+                  type="button"
+                  className="tile-cta-btn tile-cta-btn--mint"
+                  onClick={() => handleRefillHole(selectedTile.id)}
+                >
+                  <span>🪴 Refill Hole</span>
+                </button>
+              )}
+
+              {selectedTile.building === null && !selectedTileIsHole && (
+                <>
+                  <button
+                    type="button"
+                    className="tile-cta-btn tile-cta-btn--earth"
+                    onClick={() => handleDigHole(selectedTile.id)}
+                  >
+                    <img
+                      src={resolveAssetUrl('assets/icons/dug_hole.png')}
+                      alt=""
+                      aria-hidden="true"
+                      className="cost-mini-icon"
+                      width={16}
+                      height={16}
+                    />
+                    <span>Dig Hole</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="tile-cta-btn tile-cta-btn--mint"
+                    onClick={() => handleSelectTab('build')}
+                  >
+                    <span>Build Here</span>
+                  </button>
+                </>
               )}
             </div>
           </div>
