@@ -102,7 +102,8 @@ export type RadiantTaskTemplateId =
   | 'radiant_pet_bean'
   | 'radiant_toilet_habit'
   | 'radiant_stand_coins'
-  | 'radiant_nap_time';
+  | 'radiant_nap_time'
+  | 'radiant_gumdrop_challenge';
 
 export interface QuestProgressCounters {
   applesFed: number;
@@ -148,6 +149,17 @@ export interface GameSettings {
   soothingSoundsMode: boolean;
   screenTimeReminder: boolean;
   lowPowerMode: boolean;
+}
+
+export interface GumdropStats {
+  highScore: number;
+  bestCombo: number;
+  runsCompleted: number;
+  totalBeanBucksEarned: number;
+}
+
+export interface MinigamesState {
+  gumdrop: GumdropStats;
 }
 
 export interface GameState {
@@ -198,6 +210,7 @@ export interface GameState {
     friendsGiftedCount: number;
     redeemedGiftNonces: string[];
   };
+  minigames: MinigamesState;
   settings: GameSettings;
 }
 
@@ -234,7 +247,17 @@ export type SimAction =
   | { type: 'DIG_HOLE'; tileId: string; beanId?: string }
   | { type: 'REFILL_HOLE'; tileId: string }
   | { type: 'GIVE_IT_SPACE'; tileId?: string }
-  | { type: 'USE_QUIET_SPACE'; beanId?: string; relaxing?: boolean };
+  | { type: 'USE_QUIET_SPACE'; beanId?: string; relaxing?: boolean }
+  | {
+      type: 'COMPLETE_GUMDROP_RUN';
+      score: number;
+      maxCombo: number;
+      matchedCount: number;
+      caughtCount: number;
+      bombsHit: number;
+      durationSec: number;
+      beanId?: string;
+    };
 
 export type SimEvent =
   | { type: 'ONBOARDING_COMPLETED'; beanName: string; parentTitle: string }
@@ -343,6 +366,17 @@ export type SimEvent =
       inQuietSpace: boolean;
       angerReduced: number;
       xpGained: number;
+    }
+  | {
+      type: 'GUMDROP_RUN_COMPLETED';
+      beanId: string;
+      score: number;
+      maxCombo: number;
+      isNewHighScore: boolean;
+      beanBucksGained: number;
+      jellyCoinsGained: number;
+      xpGained: number;
+      moodRestored: number;
     }
   | { type: 'LEVEL_UP'; beanId: string; newLevel: number; newStage: LifeStage }
   | { type: 'ACTION_REJECTED'; actionType: SimAction['type']; reason: string };

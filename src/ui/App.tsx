@@ -5,7 +5,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { AudioEngine } from '../audio/AudioEngine';
+import { AudioEngine, type SfxName } from '../audio/AudioEngine';
 import type { MusicMood } from '../audio/MusicSequencer';
 import { mapSpeechCueToBark } from '../audio/VoiceSynth';
 import type { ProjectedBubblePosition } from '../render/BeanView';
@@ -56,7 +56,12 @@ import { CanvasViewport } from './CanvasViewport';
 import { DialogueModal, type ClaimedRewardSummary } from './DialogueModal';
 import { FeatherKnitOverlay } from './FeatherKnitOverlay';
 import { GardenSheet } from './GardenSheet';
+import {
+  GumdropChallengeModal,
+  type GumdropChallengeResultPayload,
+} from './GumdropChallengeModal';
 import { OnboardingModal } from './OnboardingModal';
+import { PlaySheet } from './PlaySheet';
 import { TopHud } from './TopHud';
 
 interface ReactionBubble {
@@ -124,6 +129,7 @@ export function App() {
   const [placementBuilding, setPlacementBuilding] = useState<BuildingType | null>(null);
   const [dialogueOpen, setDialogueOpen] = useState(false);
   const [featherKnitOpen, setFeatherKnitOpen] = useState(false);
+  const [gumdropOpen, setGumdropOpen] = useState(false);
   const [justClaimed, setJustClaimed] = useState<ClaimedRewardSummary | null>(null);
   const [reaction, setReaction] = useState<ReactionBubble | null>(null);
   const [rewardToast, setRewardToast] = useState<RewardToast | null>(null);
@@ -536,6 +542,30 @@ export function App() {
               showReaction('Feeling refreshed!', 'happy', 1800);
               audio.playSfx('wake');
             }
+            break;
+          case 'GUMDROP_RUN_COMPLETED':
+            sceneManagerRef.current?.triggerHappyBounce();
+            sceneManagerRef.current?.spawnTilePopup(
+              'plot_pad_0',
+              `+${event.beanBucksGained} BB`,
+              'buck',
+            );
+            sceneManagerRef.current?.spawnTilePopup(
+              'plot_pad_0',
+              `+${event.jellyCoinsGained} JC`,
+              'coin',
+            );
+            showReaction(
+              event.isNewHighScore ? 'New Gumdrop High Score!!' : 'Bouncy gumdrop fun!!',
+              event.isNewHighScore ? 'levelup' : 'happy',
+              2600,
+            );
+            showToast(
+              `Gumdrop Challenge! +${event.beanBucksGained} BB • +${event.jellyCoinsGained} JC • +${event.xpGained} XP`,
+              'levelup',
+              2800,
+            );
+            audio.playVoiceBark(event.isNewHighScore ? 'level_up' : 'happy');
             break;
           case 'LEVEL_UP':
             sceneManagerRef.current?.triggerHappyBounce();
@@ -1019,6 +1049,35 @@ export function App() {
     setFeatherKnitOpen(false);
   }, []);
 
+  const handleOpenGumdrop = useCallback(() => {
+    audioEngineRef.current?.playSfx('tap');
+    setGumdropOpen(true);
+  }, []);
+
+  const handleCloseGumdrop = useCallback(() => {
+    audioEngineRef.current?.playSfx('tap');
+    setGumdropOpen(false);
+  }, []);
+
+  const handlePlaySfx = useCallback((sfx: SfxName) => {
+    audioEngineRef.current?.playSfx(sfx);
+  }, []);
+
+  const handleCompleteGumdropRun = useCallback(
+    (payload: GumdropChallengeResultPayload) => {
+      store.dispatch({
+        type: 'COMPLETE_GUMDROP_RUN',
+        score: payload.score,
+        maxCombo: payload.maxCombo,
+        matchedCount: payload.matchedCount,
+        caughtCount: payload.caughtCount,
+        bombsHit: payload.bombsHit,
+        durationSec: payload.durationSec,
+      });
+    },
+    [store],
+  );
+
   const handleCatchMiniGameFeather = useCallback(() => {
     store.dispatch({ type: 'COLLECT_FEATHER', fromMiniGame: true });
   }, [store]);
@@ -1100,6 +1159,7 @@ export function App() {
     selectedTile !== null &&
     activeTab !== 'build' &&
     activeTab !== 'farm' &&
+    activeTab !== 'play' &&
     !placementBuilding;
   const isBeanCold = activeBean.needs.warmth < LOW_NEED_THRESHOLD;
   const isBeanCurrentlyAngry = isBeanAngry(activeBean);
@@ -1153,6 +1213,15 @@ export function App() {
       onCancelPlacement={handleCancelPlacement}
       onUpgradeHouse={handleUpgradeHouse}
       onGiveItSpace={handleGiveItSpace}
+      onClose={() => handleSelectTab('care')}
+    />
+  );
+
+  const playSheetNode = (
+    <PlaySheet
+      state={state}
+      onLaunchGumdrop={handleOpenGumdrop}
+      onLaunchFeatherKnit={handleOpenFeatherKnit}
       onClose={() => handleSelectTab('care')}
     />
   );
@@ -1759,6 +1828,7 @@ export function App() {
           hasToilet={hasToiletBuilt}
           farmSheet={farmSheetNode}
           buildSheet={buildSheetNode}
+          playSheet={playSheetNode}
           onSelectTab={handleSelectTab}
           onFeedApple={handleFeedApple}
           onBuyApple={handleBuyApple}
@@ -1783,6 +1853,21 @@ export function App() {
           onKnitBlanket={handleKnitBlanket}
           onWrapBlanket={handleWrapBlanket}
           onClose={handleCloseFeatherKnit}
+        />
+      )}
+
+      {state.onboarded && gumdropOpen && (
+        <GumdropChallengeModal
+          beanName={activeBean.name}
+          flavorId={activeBean.flavorId}
+          mode={state.mode}
+          highScore={state.minigames.gumdrop.highScore}
+          bestCombo={state.minigames.gumdrop.bestCombo}
+          runsCompleted={state.minigames.gumdrop.runsCompleted}
+          currentBeanBucks={state.currencies.beanBucks}
+          onPlaySfx={handlePlaySfx}
+          onCompleteRun={handleCompleteGumdropRun}
+          onClose={handleCloseGumdrop}
         />
       )}
 

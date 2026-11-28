@@ -19,6 +19,10 @@ import {
   waterCrop,
 } from './farm';
 import {
+  applyGumdropRunCompletion,
+  createInitialMinigamesState,
+} from './minigames';
+import {
   clamp,
   digHole,
   getNeedFloor,
@@ -172,6 +176,7 @@ export function createInitialState(options: CreateInitialStateOptions = {}): Gam
       friendsGiftedCount: 0,
       redeemedGiftNonces: [],
     },
+    minigames: createInitialMinigamesState(),
     settings: {
       soundEnabled: true,
       soothingSoundsMode: false,
@@ -735,6 +740,22 @@ function reduceCoreAction(state: GameState, action: SimAction, nowMs?: number): 
 
     case 'USE_QUIET_SPACE': {
       return useQuietSpace(state, action.beanId, action.relaxing, nowMs);
+    }
+
+    case 'COMPLETE_GUMDROP_RUN': {
+      return applyGumdropRunCompletion(
+        state,
+        {
+          score: action.score,
+          maxCombo: action.maxCombo,
+          matchedCount: action.matchedCount,
+          caughtCount: action.caughtCount,
+          bombsHit: action.bombsHit,
+          durationSec: action.durationSec,
+          beanId: action.beanId,
+        },
+        nowMs,
+      );
     }
   }
 }

@@ -2782,3 +2782,636 @@ textarea {
   color: #ffffff;
   box-shadow: 0 4px 12px rgba(36, 168, 94, 0.28);
 }
+
+/* PR-16 PlaySheet & One-Thumb Gumdrop Challenge Mini-Game */
+.play-sheet {
+  width: min(100%, 460px);
+  max-height: min(56dvh, 450px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 10px;
+  border-radius: 24px 24px 18px 18px;
+  background: rgba(255, 251, 244, 0.96);
+  border: 2px solid rgba(255, 255, 255, 0.95);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(12px);
+  pointer-events: auto;
+}
+
+.play-sheet-sub {
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--berry-pink-deep);
+}
+
+.play-sheet-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 2px;
+}
+
+.play-hero-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #ffffff 0%, #fff2f8 100%);
+  border: 2px solid rgba(255, 107, 157, 0.34);
+  box-shadow: 0 6px 16px rgba(224, 74, 125, 0.12);
+}
+
+.play-hero-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.play-hero-icon-wrap {
+  width: 58px;
+  height: 58px;
+  flex-shrink: 0;
+  border-radius: 16px;
+  background: radial-gradient(circle at 30% 28%, #fff6d1, #ffd4e5 70%, #ffc2dc);
+  border: 2px solid #ffffff;
+  box-shadow: 0 4px 12px rgba(224, 74, 125, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.play-hero-icon {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+}
+
+.play-hero-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.play-hero-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.play-hero-title {
+  font-size: 0.96rem;
+  font-weight: 900;
+  color: var(--ink-primary);
+}
+
+.play-duration-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ffe3ef;
+  color: var(--berry-pink-deep);
+  font-size: 0.68rem;
+  font-weight: 900;
+}
+
+.play-hero-desc {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.32;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.play-reward-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.play-reward-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.play-reward-pill--buck {
+  background: #dbfbe7;
+  color: #13683b;
+}
+
+.play-reward-pill--coin {
+  background: #fff3cc;
+  color: #7c4d00;
+}
+
+.play-reward-pill--xp {
+  background: #ffe3ef;
+  color: var(--berry-pink-deep);
+}
+
+.play-stats-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.play-stat-box {
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: rgba(59, 34, 64, 0.05);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.play-stat-label {
+  font-size: 0.62rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--ink-secondary);
+}
+
+.play-stat-val {
+  font-size: 0.86rem;
+  font-weight: 900;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.play-launch-cta {
+  background: linear-gradient(180deg, #ff79a8 0%, #e63975 100%);
+  color: #ffffff;
+  box-shadow: 0 8px 18px rgba(224, 58, 114, 0.3);
+}
+
+.play-secondary-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 15px;
+  background: #ffffff;
+  border: 1.5px solid rgba(59, 34, 64, 0.09);
+}
+
+.play-secondary-card--locked {
+  opacity: 0.72;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.play-secondary-icon {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.play-locked-emoji {
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+  flex-shrink: 0;
+}
+
+.play-secondary-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.play-secondary-copy strong {
+  font-size: 0.8rem;
+  font-weight: 900;
+  color: var(--ink-primary);
+}
+
+.play-soon-pill {
+  flex-shrink: 0;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(59, 34, 64, 0.08);
+  color: var(--ink-secondary);
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+/* Gumdrop Challenge Modal */
+.gumdrop-card {
+  width: min(100%, 404px);
+  max-height: calc(100dvh - 24px - var(--sat) - var(--sab));
+  overflow-y: auto;
+  padding: 14px;
+  border-radius: 26px;
+  background: var(--cream-solid);
+  border: 2.5px solid rgba(255, 255, 255, 0.96);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gumdrop-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gumdrop-title-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.gumdrop-hero-icon {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  border-radius: 13px;
+  background: radial-gradient(circle at 35% 30%, #fff6d1, #ffd6e8);
+  padding: 3px;
+}
+
+.gumdrop-title {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 900;
+  color: var(--ink-primary);
+}
+
+.gumdrop-ready-stage,
+.gumdrop-play-stage,
+.gumdrop-finish-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gumdrop-target-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 2px solid rgba(255, 107, 157, 0.25);
+}
+
+.gumdrop-color-dot {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 4px 10px rgba(59, 34, 64, 0.16);
+}
+
+.gumdrop-target-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.gumdrop-target-copy strong {
+  font-size: 0.84rem;
+  font-weight: 900;
+  color: var(--ink-primary);
+}
+
+.gumdrop-rules-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gumdrop-rules-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1.5px solid rgba(59, 34, 64, 0.07);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+  line-height: 1.3;
+}
+
+.gumdrop-rule-badge {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  background: #fff0f6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.88rem;
+}
+
+.gumdrop-payout-note {
+  padding: 8px 11px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #e7ffef 0%, #d2f9e1 100%);
+  border: 1.5px solid #59d68e;
+  color: #135a33;
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.gumdrop-live-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 15px;
+  background: #ffffff;
+  border: 1.5px solid rgba(59, 34, 64, 0.08);
+}
+
+.gumdrop-live-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.gumdrop-live-stat--center {
+  align-items: center;
+}
+
+.gumdrop-live-stat--right {
+  align-items: flex-end;
+}
+
+.gumdrop-live-label {
+  font-size: 0.62rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-secondary);
+}
+
+.gumdrop-live-val {
+  font-size: 1rem;
+  font-weight: 900;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.gumdrop-live-val--urgent {
+  color: #e0315a;
+}
+
+.gumdrop-match-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(59, 34, 64, 0.06);
+  font-size: 0.7rem;
+  font-weight: 900;
+  color: var(--ink-primary);
+}
+
+.gumdrop-mini-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid #ffffff;
+}
+
+.gumdrop-timer-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(59, 34, 64, 0.1);
+  overflow: hidden;
+}
+
+.gumdrop-timer-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff6b9d 0%, #ffb703 55%, #38d47b 100%);
+  transition: width 110ms linear;
+}
+
+.gumdrop-arena-wrap {
+  position: relative;
+  width: 100%;
+  height: min(44dvh, 324px);
+  min-height: 248px;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 2.5px solid #ffffff;
+  box-shadow: inset 0 2px 8px rgba(59, 34, 64, 0.08), 0 8px 18px rgba(59, 34, 64, 0.12);
+}
+
+.gumdrop-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.gumdrop-combo-pill {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffe066 0%, #ffab1f 100%);
+  color: #5a3200;
+  font-size: 0.76rem;
+  font-weight: 900;
+  box-shadow: 0 4px 12px rgba(227, 155, 0, 0.34);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.gumdrop-lane-controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.gumdrop-lane-btn {
+  appearance: none;
+  border: 2px solid rgba(59, 34, 64, 0.12);
+  min-height: 54px;
+  padding: 6px 8px;
+  border-radius: 16px;
+  background: #ffffff;
+  color: var(--ink-primary);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 900;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 80ms ease, background 120ms ease, border-color 120ms ease;
+}
+
+.gumdrop-lane-btn:active {
+  transform: scale(0.95);
+}
+
+.gumdrop-lane-btn--active {
+  border-color: var(--berry-pink);
+  background: linear-gradient(180deg, #fff0f6 0%, #ffd8e8 100%);
+  color: var(--berry-pink-deep);
+  box-shadow: 0 4px 12px rgba(224, 74, 125, 0.22);
+}
+
+.gumdrop-lane-arrow {
+  font-size: 0.92rem;
+  line-height: 1;
+}
+
+.gumdrop-grade-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gumdrop-grade-chip {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ff85ae 0%, var(--berry-pink) 100%);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 900;
+}
+
+.gumdrop-record-chip {
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffe066 0%, #ffab1f 100%);
+  color: #5a3200;
+  font-size: 0.74rem;
+  font-weight: 900;
+}
+
+.gumdrop-final-score-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: #ffffff;
+  border: 1.5px solid rgba(59, 34, 64, 0.08);
+}
+
+.gumdrop-final-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-secondary);
+}
+
+.gumdrop-final-score {
+  font-size: 2rem;
+  font-weight: 900;
+  line-height: 1.05;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.gumdrop-final-sub {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.gumdrop-payout-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.gumdrop-payout-tile {
+  padding: 9px 6px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  text-align: center;
+  border: 1.5px solid transparent;
+}
+
+.gumdrop-payout-tile strong {
+  font-size: 0.96rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.gumdrop-payout-tile span {
+  font-size: 0.65rem;
+  font-weight: 800;
+}
+
+.gumdrop-payout-tile--buck {
+  background: #e7ffef;
+  border-color: #59d68e;
+  color: #135a33;
+}
+
+.gumdrop-payout-tile--coin {
+  background: #fff8de;
+  border-color: #ffd43b;
+  color: #7c4d00;
+}
+
+.gumdrop-payout-tile--xp {
+  background: #fff0f6;
+  border-color: #ff9ec4;
+  color: #8f1d45;
+}
+
+.gumdrop-xp-star {
+  font-size: 1.45rem;
+  line-height: 30px;
+}

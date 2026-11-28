@@ -556,6 +556,22 @@ const RADIANT_TEMPLATES: readonly RadiantTemplate[] = [
     reward: { jellyCoins: 45, beanBucks: 3, xp: 28 },
     isEligible: (state) => hasBuilding(state, 'hamburger_stand'),
   },
+  {
+    templateId: 'radiant_gumdrop_challenge',
+    title: 'Gumdrop Champion',
+    objectiveFor: () => 'Complete a 45-second Gumdrop Challenge run in the Play tab.',
+    sternBriefing:
+      'Time to test those reflexes, {parentTitle}! Complete a round of the Gumdrop Challenge and dodge every sour bomb!',
+    warmHint: 'Open the Play tab and launch Gumdrop Challenge to earn 4–12 Bean Bucks!',
+    sternCompletion: 'Dazzling footwork on that jelly trampoline! Truly scholarly coordination!',
+    warmCompletion: '{beanName} loved bouncing for gumdrops! Here is an extra Bean Buck bonus!',
+    counterKey: 'gumdropRunsCompleted',
+    targetDelta: 1,
+    reward: { jellyCoins: 50, beanBucks: 4, xp: 32 },
+    isEligible: (state) =>
+      state.quests.completedIds.includes('q3_toilet') ||
+      state.quests.counters.gumdropRunsCompleted >= 1,
+  },
 ];
 
 const RADIANT_BY_ID: Readonly<Record<RadiantTaskTemplateId, RadiantTemplate>> = Object.fromEntries(
@@ -774,6 +790,10 @@ export function applyQuestProgressAfterEvents(
         break;
       case 'HOLE_DUG':
         counters.holesDug += 1;
+        countersChanged = true;
+        break;
+      case 'GUMDROP_RUN_COMPLETED':
+        counters.gumdropRunsCompleted += 1;
         countersChanged = true;
         break;
       default:

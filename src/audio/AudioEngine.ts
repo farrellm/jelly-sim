@@ -19,7 +19,11 @@ export type SfxName =
   | 'harvest'
   | 'feather'
   | 'knit'
-  | 'bean_burst';
+  | 'bean_burst'
+  | 'gumdrop_catch'
+  | 'gumdrop_combo'
+  | 'gumdrop_bomb'
+  | 'gumdrop_win';
 
 export interface AudioEventTargetLike {
   addEventListener(
@@ -638,6 +642,66 @@ export class AudioEngine {
           waveform: 'sine',
           gain: 0.34,
         });
+        return true;
+
+      case 'gumdrop_catch':
+        // Bouncy candy boing on catching a gumdrop
+        this.playTone(ctx, sfxGain, {
+          start: now,
+          duration: 0.09,
+          startHz: 523.25,
+          endHz: 880.0,
+          waveform: 'triangle',
+          gain: 0.28,
+        });
+        return true;
+
+      case 'gumdrop_combo':
+        // Sparkling high marimba chord for flavor match combo / rainbow gumdrop
+        this.playArpeggio(
+          ctx,
+          sfxGain,
+          now,
+          [659.25, 880.0, 1174.66],
+          0.04,
+          0.16,
+          'triangle',
+          0.28,
+        );
+        return true;
+
+      case 'gumdrop_bomb':
+        // Comical sour buzz thud on hitting a Sour Bomb
+        this.playTone(ctx, sfxGain, {
+          start: now,
+          duration: 0.18,
+          startHz: 195,
+          endHz: 92,
+          waveform: 'sawtooth',
+          gain: 0.24,
+        });
+        this.playNoiseBurst(ctx, sfxGain, {
+          start: now,
+          duration: 0.12,
+          filterType: 'lowpass',
+          filterHz: 750,
+          q: 1.2,
+          gain: 0.24,
+        });
+        return true;
+
+      case 'gumdrop_win':
+        // Triumphant candy fanfare on completing a 45s Gumdrop Challenge run
+        this.playArpeggio(
+          ctx,
+          sfxGain,
+          now,
+          [523.25, 659.25, 783.99, 1046.5, 1318.51],
+          0.065,
+          0.28,
+          'triangle',
+          0.32,
+        );
         return true;
     }
   }

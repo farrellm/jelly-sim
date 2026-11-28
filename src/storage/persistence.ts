@@ -7,6 +7,7 @@ import {
 } from '../sim/constants';
 import { createInitialState, sanitizeLabel } from '../sim/engine';
 import { isCropId } from '../sim/farm';
+import { createInitialMinigamesState } from '../sim/minigames';
 import { clamp, createRing1Tiles, getNeedFloor } from '../sim/needs';
 import { createDefaultQuestCounters } from '../sim/quests';
 import { normalizeSeed } from '../sim/rng';
@@ -265,7 +266,8 @@ function isRadiantTemplateId(value: unknown): value is RadiantTaskTemplateId {
     value === 'radiant_pet_bean' ||
     value === 'radiant_toilet_habit' ||
     value === 'radiant_stand_coins' ||
-    value === 'radiant_nap_time'
+    value === 'radiant_nap_time' ||
+    value === 'radiant_gumdrop_challenge'
   );
 }
 
@@ -385,6 +387,8 @@ export function migrateState(
   const rawWeather = isPlainRecord(raw.weather) ? raw.weather : {};
   const rawQuests = isPlainRecord(raw.quests) ? raw.quests : {};
   const rawSocial = isPlainRecord(raw.social) ? raw.social : {};
+  const rawMinigames = isPlainRecord(raw.minigames) ? raw.minigames : {};
+  const rawGumdrop = isPlainRecord(rawMinigames.gumdrop) ? rawMinigames.gumdrop : {};
   const rawSettings = isPlainRecord(raw.settings) ? raw.settings : {};
 
   const unlockedRing =
@@ -496,6 +500,15 @@ export function migrateState(
     social: {
       friendsGiftedCount: Math.floor(asNonNegativeNumber(rawSocial.friendsGiftedCount, 0)),
       redeemedGiftNonces: asStringArray(rawSocial.redeemedGiftNonces, []),
+    },
+    minigames: {
+      ...createInitialMinigamesState(),
+      gumdrop: {
+        highScore: Math.floor(asNonNegativeNumber(rawGumdrop.highScore, 0)),
+        bestCombo: Math.floor(asNonNegativeNumber(rawGumdrop.bestCombo, 0)),
+        runsCompleted: Math.floor(asNonNegativeNumber(rawGumdrop.runsCompleted, 0)),
+        totalBeanBucksEarned: Math.floor(asNonNegativeNumber(rawGumdrop.totalBeanBucksEarned, 0)),
+      },
     },
     settings: {
       soundEnabled:

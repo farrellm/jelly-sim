@@ -14,6 +14,7 @@ export interface BottomDockProps {
   hasToilet?: boolean;
   farmSheet?: ReactNode;
   buildSheet?: ReactNode;
+  playSheet?: ReactNode;
   onSelectTab: (tab: DockTab) => void;
   onFeedApple: () => void;
   onBuyApple: () => void;
@@ -33,7 +34,7 @@ const DOCK_TABS: ReadonlyArray<{
   { id: 'care', label: 'Care', badge: '🍎', iconPath: 'assets/icons/apple.png' },
   { id: 'farm', label: 'Farm', badge: '🌱', iconPath: 'assets/icons/garden_plot.png' },
   { id: 'build', label: 'Build', badge: '🏠' },
-  { id: 'play', label: 'Play', badge: '🍬' },
+  { id: 'play', label: 'Play', badge: '🍬', iconPath: 'assets/icons/gumdrop.png' },
   { id: 'village', label: 'Village', badge: '🏝️' },
 ];
 
@@ -53,6 +54,7 @@ export function BottomDock({
   hasToilet = false,
   farmSheet,
   buildSheet,
+  playSheet,
   onSelectTab,
   onFeedApple,
   onBuyApple,
@@ -199,6 +201,8 @@ export function BottomDock({
         farmSheet
       ) : activeTab === 'build' && buildSheet ? (
         buildSheet
+      ) : activeTab === 'play' && playSheet ? (
+        playSheet
       ) : (
         <div className="tab-preview-card" role="status" aria-live="polite">
           <span>{UPCOMING_TAB_COPY[activeTab]}</span>
