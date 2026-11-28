@@ -75,6 +75,24 @@ RING1_PLOT_PADS: list[tuple[str, float, float]] = [
     for i in range(12)
 ]
 
+# Ring 2 expansion terrain dimensions (16 additional plot pads: plot_pad_19..plot_pad_34)
+RING2_INNER_RADIUS = RING1_TOP_RADIUS
+RING2_TOP_RADIUS = 10.15
+RING2_OUTER_RADIUS = 10.55
+RING2_PAD_RING_DISTANCE = 8.65
+
+# 16 canonical Ring 2 plot pad coordinates in Blender XY (Z = 0.0).
+# Pads 19..34 form a 16-tile concentric ring starting at North (+Y in Blender,
+# -Z in Three.js) stepping clockwise every 22.5 degrees.
+RING2_PLOT_PADS: list[tuple[str, float, float]] = [
+    (
+        f"plot_pad_{19 + i}",
+        round(RING2_PAD_RING_DISTANCE * math.cos(math.radians(90.0 - i * 22.5)), 4),
+        round(RING2_PAD_RING_DISTANCE * math.sin(math.radians(90.0 - i * 22.5)), 4),
+    )
+    for i in range(16)
+]
+
 
 # ---------------------------------------------------------------------------
 # Color & Principled BSDF Candy / Clay Material Palette
@@ -194,6 +212,29 @@ PALETTE: dict[str, tuple[str, float, float, float, float, float]] = {
     "dirt_clod": ("#A46F4B", 0.84, 0.0, 0.35, 0.0, 0.22),
     "gumdrop_candy": ("#FF4F87", 0.22, 0.88, 0.08, 0.0, 0.65),
     "sugar_crystal": ("#FFFDFB", 0.24, 0.75, 0.08, 0.0, 0.62),
+    # Milestone 5: Adult Bean, Ring 2, Kitchen Annex, Jelly College, Villager Cottage, Hats & Time-Zone Dial
+    "kitchen_wall": ("#FFF4D9", 0.70, 0.02, 0.30, 0.0, 0.34),
+    "kitchen_roof": ("#6CD9B4", 0.58, 0.10, 0.26, 0.0, 0.42),
+    "kitchen_tile": ("#9CF0D2", 0.50, 0.16, 0.24, 0.0, 0.45),
+    "oven_brick": ("#E37D5B", 0.76, 0.0, 0.32, 0.0, 0.30),
+    "oven_glow": ("#FF9B3D", 0.28, 0.25, 0.20, 0.0, 0.50),
+    "copper_pan": ("#D97848", 0.26, 0.45, 0.14, 0.55, 0.68),
+    "college_brick": ("#E87E84", 0.74, 0.02, 0.30, 0.0, 0.32),
+    "college_cream": ("#FFF8EB", 0.66, 0.04, 0.28, 0.0, 0.36),
+    "college_roof": ("#4B396E", 0.56, 0.12, 0.25, 0.0, 0.42),
+    "clock_face": ("#FFFDF7", 0.38, 0.20, 0.20, 0.0, 0.48),
+    "villager_wall": ("#F8F0FF", 0.72, 0.0, 0.30, 0.0, 0.32),
+    "villager_roof": ("#74B5FA", 0.58, 0.10, 0.26, 0.0, 0.42),
+    "villager_door": ("#59C9A5", 0.60, 0.08, 0.26, 0.0, 0.40),
+    "chef_white": ("#FFFFFF", 0.62, 0.06, 0.26, 0.0, 0.36),
+    "chef_band": ("#FF5C8A", 0.50, 0.14, 0.24, 0.0, 0.44),
+    "dial_base": ("#5EC8D8", 0.54, 0.16, 0.24, 0.0, 0.44),
+    "dial_tray": ("#FFF3DC", 0.50, 0.18, 0.22, 0.0, 0.46),
+    "phone_tokyo": ("#FF5C8D", 0.20, 0.85, 0.08, 0.05, 0.65),
+    "phone_london": ("#4A8CFF", 0.20, 0.85, 0.08, 0.05, 0.65),
+    "phone_newyork": ("#FFC43D", 0.20, 0.85, 0.08, 0.05, 0.65),
+    "phone_honolulu": ("#3FD4A5", 0.20, 0.85, 0.08, 0.05, 0.65),
+    "phone_screen": ("#CBEFFF", 0.16, 0.85, 0.08, 0.0, 0.68),
 }
 
 
